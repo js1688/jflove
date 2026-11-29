@@ -49,7 +49,9 @@ description: "测试工程师，负责编写并维护自动化测试，输出测
    | 端 / 能力 | 探测命令 | 判据 |
    | --- | --- | --- |
    | 服务端 pytest | `python -m pytest tests/`（模块 venv） | 退出码 0 |
-   | 服务端实机 | `scripts/verify/server.sh start` | `/health` 200 + 登录 200 |
+   | 服务端实机（**开发自测**） | `scripts/verify/server.sh start` | `/health` 200 + 登录 200 |
+   | **服务端产物验证** | `bash scripts/verify/ci_ends.sh up` → `docker pull ghcr.io/<owner>/jflove-server:<ver>` | CI 镜像启动 healthy；**禁止**用本机 `run_server.py` 冒充产物验证 |
+   | **Web 产物验证** | 同上（CI web 镜像 + **同网络** server，nginx 反代） | 首页 200 + 同源 `key-exchange` 200 |
    | Web 端静态/单测 | `npm run lint && npm run test` | 零告警 / 全通过 |
    | Web 端实机 | `node scripts/verify/web_shot.mjs --click-text '连接服务端'` | 截图 + `key-exchange 200` |
    | 桌面端 pytest | `python -m pytest tests/`（`venv-*`） | 退出码 0 |
