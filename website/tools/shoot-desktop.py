@@ -68,6 +68,32 @@ OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 # 要截的页面：(路由 hash, 文件名)
 # 桌面端用 hash 路由（createHashRouter），与 Web 端的 history 路由不同
+def _totp_code(b32: str) -> str:
+    """
+    RFC 6238 TOTP（SHA-1 / 6 位 / 30 秒），纯标准库实现。
+
+    截图工具需要它：管理员账号在服务端**恒强制**两步验证（安全设计），
+    首次登录停在「配置认证器」页。不处理该中间态，桌面端截图只能拍在登录页。
+
+    :param b32: 页面展示的 Base32 密钥
+    :returns: 6 位验证码
+    """
+    import base64
+    import hashlib
+    import hmac
+    import struct
+    import time
+
+    raw = b32.upper().replace(" ", "").replace("-", "")
+    pad = "=" * ((8 - len(raw) % 8) % 8)
+    key = base64.b32decode(raw + pad)
+    counter = int(time.time()) // 30
+    digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    value = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
+    return str(value % 1000000).zfill(6)
+
+
 PAGES: list[tuple[str, str]] = [
     ("#/files", "files-disks"),
     ("#/notes", "notes"),
@@ -172,7 +198,74 @@ def main() -> int:
         QTimer.singleShot(args.wait * 2, check_login)
 
     def check_login() -> None:
-        """③ 确认进了主界面，然后开始逐页截图。"""
+        """③ 处理 TOTP 中间态（管理员恒强制），再确认是否进主界面。"""
+        # 管理员账号在服务端是**恒强制**两步验证的（安全设计，不为截图绕过）。
+        # 首次登录会停在「配置认证器」页（展示二维码 + Base32 密钥），
+        # 不处理就会一直停在登录页 —— 实测表现为「登录未成功」。
+        shell.view.page().runJavaScript(
+            """
+            (() => {
+              const t = document.body.innerText || '';
+              if (!(t.includes('认证器') || t.includes('两步验证') || t.includes('二维码'))) return '';
+              const codes = [...document.querySelectorAll('code')].map(x => (x.textContent || '').trim());
+              const secret = codes.find(x => /^[A-Z2-7]{16,}$/.test(x)) || '';
+              return secret ? JSON.stringify({ state: 'setup', secret }) : JSON.stringify({ state: 'verify', secret: '' });
+            })()
+            """,
+            0,
+            handle_totp,
+        )
+
+    def handle_totp(raw) -> None:
+        """处理 TOTP：有密钥就走 setup（算码→完成配置→我已保存），否则报错退出。"""
+        if not raw:
+            QTimer.singleShot(600, check_login_done)
+            return
+        import json as _json
+        info = _json.loads(raw)
+        print(f"[shoot-desktop] 检测到 TOTP 中间态：{info['state']}")
+        if info["state"] != "setup" or not info["secret"]:
+            state["failures"].append("totp")
+            print("[shoot-desktop] ❌ 需要已有密钥的验证码，页面未给出密钥", file=sys.stderr)
+            shot("totp-failed")
+            app.quit()
+            return
+        code = _totp_code(info["secret"])
+        js(f"""
+          (() => {{
+            const el = [...document.querySelectorAll('input')].find(i => !i.readOnly);
+            if (!el) return false;
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+            setter.call(el, {code!r});
+            el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+            return true;
+          }})()
+        """)
+        QTimer.singleShot(500, _click_done_setup)
+
+    def _click_done_setup() -> None:
+        js("""
+          (() => {
+            const b = [...document.querySelectorAll('button')].find(x => /完成配置|确认|下一步/.test(x.textContent || ''));
+            if (b) { b.click(); return 'ok'; }
+            return 'no';
+          })()
+        """)
+        # 配置成功会展示一次性恢复码，必须点「我已保存」才真正登录
+        QTimer.singleShot(5000, _click_saved)
+
+    def _click_saved() -> None:
+        js("""
+          (() => {
+            const b = [...document.querySelectorAll('button')].find(x => /我已保存|确定/.test(x.textContent || ''));
+            if (b) { b.click(); return 'ok'; }
+            return 'no';
+          })()
+        """)
+        print("[shoot-desktop] TOTP 配置完成")
+        QTimer.singleShot(4000, check_login_done)
+
+    def check_login_done() -> None:
         shell.view.page().runJavaScript(
             "location.hash", 0, lambda v: after_login(v)
         )

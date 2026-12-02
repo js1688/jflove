@@ -12,6 +12,7 @@
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 
 function arg(name, fallback) {
@@ -21,6 +22,36 @@ function arg(name, fallback) {
 
 const BASE = arg('base', 'http://127.0.0.1:8099');
 const USER = arg('user', 'admin');
+
+/**
+ * RFC 6238 TOTP（SHA-1 / 6 位 / 30 秒），纯 Node 实现，无第三方依赖。
+ *
+ * 为什么截图工具需要它：管理员账号在服务端是**恒强制**两步验证的
+ * （`role == "admin"` 时 `required` 恒为 True，这是安全设计，不允许为了截图绕过）。
+ * 早期工具不认识 `totp_setup_required` / `totp_required` 中间态，
+ * 于是在登录页反复失败；若改用普通账号截图，又没有「管理」菜单，
+ * 拍出来的 admin-* 全是同一个文件管理页（4 张图字节数完全相同 = 没翻页）。
+ *
+ * @param {string} b32 Base32 密钥（页面上的明文密钥或 otpauth URI 里的 secret）
+ * @returns {string} 6 位验证码
+ */
+function totpCode(b32) {
+    const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    const c = b32.toUpperCase().replace(/[^A-Z2-7]/g, '');
+    let bits = '';
+    for (const ch of c) bits += A.indexOf(ch).toString(2).padStart(5, '0');
+    const bytes = [];
+    for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+    const key = Buffer.from(bytes);
+    const n = Math.floor(Date.now() / 1000 / 30);
+    const buf = Buffer.alloc(8);
+    buf.writeUInt32BE(Math.floor(n / 2 ** 32), 0);
+    buf.writeUInt32BE(n >>> 0, 4);
+    const h = crypto.createHmac('sha1', key).update(buf).digest();
+    const o = h[h.length - 1] & 0x0f;
+    const v = ((h[o] & 0x7f) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3];
+    return String(v % 1000000).padStart(6, '0');
+}
 const PASS = arg('pass', '');
 const OUT = arg('out', 'website/design/v2/screenshots/product');
 const WIDTH = Number(arg('width', '1440'));
@@ -193,6 +224,52 @@ try {
         if (r === 'clicked') break;
     }
     await sleep(4000);
+
+    // ── TOTP 中间态处理（管理员恒强制，普通用户可能被管理员要求开启）──
+    // 两种中间态：
+    //   totp_setup_required → 页面显示二维码 + Base32 密钥，需现场验证一次才落库
+    //   totp_required       → 页面要求输入 6 位验证码（或恢复码）
+    // 没有这段时，管理员账号根本登录不进去，admin-* 截图只能拿普通账号凑，
+    // 结果是 4 张一模一样的文件管理页。
+    const totpState = await evaluate(`(() => {
+        const t = document.body.innerText || '';
+        if (t.includes('认证器') || t.includes('两步验证') || t.includes('二维码')) {
+            const codes = [...document.querySelectorAll('code')].map(x => (x.textContent || '').trim());
+            const secret = codes.find(x => /^[A-Z2-7]{16,}$/.test(x)) || '';
+            // 判定优先级：**拿到密钥就走 setup**。
+            // 不能先看「有没有 6 位输入框」—— setup 页同样有验证码输入框，
+            // 按输入框判定会把 setup 误判成 verify（实测踩过）。
+            return JSON.stringify({ state: secret ? 'setup' : 'verify', secret });
+        }
+        return '';
+    })()`);
+
+    if (totpState) {
+        const { state, secret } = JSON.parse(totpState);
+        console.log(`  检测到 TOTP 中间态: ${state}${secret ? '（页面拿到密钥）' : ''}`);
+        if (state === 'setup' && secret) {
+            const code = totpCode(secret);
+            await evaluate(`(() => {
+                const el = [...document.querySelectorAll('input')].find(i => !i.readOnly) ;
+                if (!el) return false;
+                const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+                setter.call(el, ${JSON.stringify(code)});
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                return true;
+            })()`);
+            await sleep(400);
+            for (const label of ['完成配置', '确认', '下一步', '提交']) {
+                if (await clickByText(label) === 'clicked') { await sleep(5000); break; }
+            }
+            // 配置成功后会展示一次性恢复码，必须点「我已保存」才会真正登录
+            for (const label of ['我已保存', '我已保存并登录', '确定']) {
+                if (await clickByText(label) === 'clicked') { await sleep(4000); break; }
+            }
+            console.log('  TOTP 配置完成');
+        } else if (state === 'verify') {
+            throw new Error('需要已有 TOTP 密钥的验证码，但页面未给出密钥；请换用普通账号或先重置该账号 TOTP');
+        }
+    }
 
     const afterLogin = await evaluate('location.pathname');
     console.log('  登录后路径:', afterLogin);

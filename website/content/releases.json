@@ -1,39 +1,39 @@
 {
-  "version": "1.10.23",
-  "tag": "v1.10.23",
-  "published_at": "2026-11-23T07:13:11Z",
-  "release_url": "https://github.com/js1688/jflove/releases/tag/v1.10.23",
+  "version": "1.11.1",
+  "tag": "v1.11.1",
+  "published_at": "2026-12-02T14:32:00Z",
+  "release_url": "https://github.com/js1688/jflove/releases/tag/v1.11.1",
   "assets": [
     {
       "kind": "android-apk",
       "name": "app-release.apk",
-      "size": 70124206,
-      "size_human": "66.9 MB",
-      "url": "https://github.com/js1688/jflove/releases/download/v1.10.23/app-release.apk",
+      "size": 70468686,
+      "size_human": "67.2 MB",
+      "url": "https://github.com/js1688/jflove/releases/download/v1.11.1/app-release.apk",
       "state": "uploaded"
     },
     {
       "kind": "linux-rpm",
-      "name": "jflove-desktop-1.10.23-1.fc43.x86_64.rpm",
-      "size": 281242974,
-      "size_human": "268.2 MB",
-      "url": "https://github.com/js1688/jflove/releases/download/v1.10.23/jflove-desktop-1.10.23-1.fc43.x86_64.rpm",
+      "name": "jflove-desktop-1.11.1-1.fc43.x86_64.rpm",
+      "size": 281515311,
+      "size_human": "268.5 MB",
+      "url": "https://github.com/js1688/jflove/releases/download/v1.11.1/jflove-desktop-1.11.1-1.fc43.x86_64.rpm",
       "state": "uploaded"
     },
     {
       "kind": "windows-portable",
-      "name": "JFLove-1.10.23-win64-portable.zip",
-      "size": 281204818,
-      "size_human": "268.2 MB",
-      "url": "https://github.com/js1688/jflove/releases/download/v1.10.23/JFLove-1.10.23-win64-portable.zip",
+      "name": "JFLove-1.11.1-win64-portable.zip",
+      "size": 281654512,
+      "size_human": "268.6 MB",
+      "url": "https://github.com/js1688/jflove/releases/download/v1.11.1/JFLove-1.11.1-win64-portable.zip",
       "state": "uploaded"
     },
     {
       "kind": "windows-setup",
-      "name": "JFLove-1.10.23-win64-setup.exe",
-      "size": 186157170,
-      "size_human": "177.5 MB",
-      "url": "https://github.com/js1688/jflove/releases/download/v1.10.23/JFLove-1.10.23-win64-setup.exe",
+      "name": "JFLove-1.11.1-win64-setup.exe",
+      "size": 186627096,
+      "size_human": "178.0 MB",
+      "url": "https://github.com/js1688/jflove/releases/download/v1.11.1/JFLove-1.11.1-win64-setup.exe",
       "state": "uploaded"
     }
   ],
