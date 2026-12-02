@@ -42,6 +42,9 @@ class SessionManager:
         self.session_key: bytes | None = None
         # JWT 访问令牌
         self.token: str = ""
+        # v1.11.0 认证体系 v2.0：一次性刷新令牌（用于无感主动续约）
+        # 注意：它**不是** JWT，不能用于访问业务接口，只能换新令牌。
+        self.refresh_token: str = ""
         # 当前登录用户信息
         self.user_id: int | None = None
         self.username: str = ""
@@ -109,6 +112,8 @@ class SessionManager:
         return {
             "server_url": self.server_url,
             "token": self.token,
+            # v1.11.0：refresh token 必须持久化，否则重启后无法无感续约
+            "refresh_token": self.refresh_token,
             "username": self.username,
             "role": self.role,
             "user_id": self.user_id,
@@ -126,6 +131,7 @@ class SessionManager:
         """
         self.server_url = data.get("server_url", "")
         self.token = data.get("token", "")
+        self.refresh_token = data.get("refresh_token", "")
         self.username = data.get("username", "")
         self.role = data.get("role", "")
         self.user_id = data.get("user_id")

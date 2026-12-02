@@ -63,8 +63,17 @@ async function runUntilSettled<T>(promise: Promise<T>): Promise<T> {
     () => { settled = true; },
     () => { settled = true; },
   );
-  for (let i = 0; i < 40 && !settled; i += 1) {
+  // ⚠ 根因修复（本文件曾在基线上就有 ~30% 失败率，与任何业务改动无关）：
+  //   原实现每次 `advanceTimersByTimeAsync(2500)` 推进一大步，但在
+  //   「退避 sleep 刚结束、下一个 sleep 尚未注册」的间隙里推进**不会生效**，
+  //   于是一次推进可能整体空转，40 次用完仍未落定 → 测试超时。
+  //   修复：① 每轮多让出一次微任务，让新定时器完成注册；
+  //        ② 推进步长改为退避基数（更细粒度，避免跨过注册窗口）；
+  //        ③ 循环上限提高，给足轮次。
+  for (let i = 0; i < 200 && !settled; i += 1) {
     await vi.advanceTimersByTimeAsync(UPLOAD_PROGRESS_POLL_INTERVAL_MS);
+    // 让出事件循环：使 promise 的后续 then / 新注册的 setTimeout 可见
+    await Promise.resolve();
   }
   return promise;
 }

@@ -25,6 +25,30 @@ else
     echo "[entrypoint] [DB] 使用镜像内置数据库（容器销毁数据丢失，仅演示）: $JFLOVE_DB_PATH"
 fi
 
+# ── 密钥持久化路径（v1.11.0 认证体系 v2.0）────────────
+#
+# ⚠ 必须显式设置，否则密钥会落到 `/jflove-db/`（不在挂载卷内）。
+# 原因：`settings.PROJECT_DIR` 在容器内 = `/`（BASE_DIR=/app → 上一级=/），
+# 于是 `jwt-signing-key.pem` 与 `master-key.pem` 的默认路径是 `/jflove-db/`。
+# 容器重建 = 密钥全丢：
+#   - JWT 签名密钥丢失 → 所有令牌失效（本版本正要修的"重启掉线"复活）
+#   - 主密钥丢失 → 库里的 TOTP secret 与 DEK 永久无法解密（2FA 全部锁死）
+#
+# 放在与数据库同一个持久化卷（/data）下，随库一起备份/迁移。
+if [ -d "/data" ]; then
+    KEY_DIR="/data"
+else
+    # 未挂载 /data（演示模式）：与内置库同目录，至少容器内一致
+    KEY_DIR="/app/db"
+fi
+export JFLOVE_JWT_KEY_PATH="$KEY_DIR/jwt-signing-key.pem"
+export JFLOVE_MASTER_KEY_PATH="$KEY_DIR/master-key.pem"
+echo "[entrypoint] [KEY] JWT 签名密钥: $JFLOVE_JWT_KEY_PATH"
+echo "[entrypoint] [KEY] 主密钥: $JFLOVE_MASTER_KEY_PATH"
+if [ ! -f "$JFLOVE_MASTER_KEY_PATH" ]; then
+    echo "[entrypoint] [KEY] 首次启动，将在上述路径生成密钥（请务必备份 /data）"
+fi
+
 # ── 物理大容量磁盘挂载状态 ───────────────────
 if [ -d "/storage" ]; then
     echo "[entrypoint] [STORAGE] /storage 已存在，添加虚拟磁盘时可使用："

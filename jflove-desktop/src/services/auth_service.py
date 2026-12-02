@@ -51,6 +51,8 @@ _SKEY_ROLE = "role"
 _SKEY_USER_ID = "user_id"
 _SKEY_EXPIRES_AT = "token_expires_at"
 _SKEY_LOCAL_MAX_SECONDS = "local_session_max_seconds"
+# v1.11.0 认证体系 v2.0：一次性刷新令牌（用于无感主动续约）
+_SKEY_REFRESH_TOKEN = "refresh_token"
 
 # 迁移标记：确保只执行一次
 _MIGRATION_DONE_MARKER = "_migration_completed_v1_1_5"
@@ -86,13 +88,27 @@ def _read_session_file() -> dict:
     """
     if not os.path.exists(_SESSION_FILE):
         return {}
+    # v1.11.0：session.json 已改为**加密存储**（含 JWT / refresh token）。
+    # local_crypto 对明文老文件透明兼容（首次写入时自动转为密文）。
     try:
-        with open(_SESSION_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
+        from src.utils import local_crypto
+
+        dek = local_crypto.get_or_create_dek()
+        return local_crypto.decrypt_file(_SESSION_FILE, dek)
     except Exception as exc:
-        logger.warning("读取 session.json 失败（将以空数据继续）: %s", exc)
-        return {}
+        # keyring 不可用（无图形会话的 Linux）时**降级为明文**并告警，
+        # 避免"加密特性导致应用完全无法启动"。安全性降低但可用性优先。
+        logger.warning(
+            "session.json 加密读失败，降级明文读取（%s）: %s",
+            type(exc).__name__, exc,
+        )
+        try:
+            with open(_SESSION_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
+        except Exception as exc2:  # noqa: BLE001
+            logger.warning("读取 session.json 失败（将以空数据继续）: %s", exc2)
+            return {}
 
 
 def _write_session_file(data: dict) -> None:
@@ -101,6 +117,19 @@ def _write_session_file(data: dict) -> None:
 
     :param data: 要持久化的数据字典
     """
+    # v1.11.0：优先加密写入；keyring 不可用时降级明文（并告警）
+    try:
+        from src.utils import local_crypto
+
+        dek = local_crypto.get_or_create_dek()
+        local_crypto.encrypt_file(_SESSION_FILE, data, dek)
+        return
+    except Exception as exc:
+        logger.warning(
+            "session.json 加密写失败，降级明文写入（%s）: %s",
+            type(exc).__name__, exc,
+        )
+
     try:
         os.makedirs(os.path.dirname(_SESSION_FILE), exist_ok=True)
         tmp = _SESSION_FILE + ".tmp"
@@ -437,7 +466,9 @@ def init_admin(username: str, password: str) -> None:
     logger.info("管理员账号初始化成功: %s", username)
 
 
-def login(username: str, password: str, local_max_seconds: int | None = None) -> None:
+def login(
+    username: str, password: str, local_max_seconds: int | None = None
+) -> dict | None:
     """
     使用用户名和密码登录，成功后写入 session_manager 并持久化到 session.json。
 
@@ -457,17 +488,146 @@ def login(username: str, password: str, local_max_seconds: int | None = None) ->
         # v1.1.2：让服务端真正按用户选择签发 JWT，而不是只在本地做"提前到期"
         payload["requested_ttl_seconds"] = int(local_max_seconds)
     resp = http_client.post("/api/v1/auth/login", payload)
+
+    # v1.11.0 认证体系 v2.0：登录是**两步状态机**，本函数只处理可直接登录的情况。
+    # 需要 TOTP 时返回中间态字典，由调用方（UI/桥）引导用户完成第二步。
+    status = resp.get("status", "ok")
+    if status in ("totp_required", "totp_setup_required"):
+        logger.info("登录需两步验证: %s（status=%s）", username, status)
+        return {
+            "status": status,
+            "challenge_token": resp.get("challenge_token", ""),
+            "secret_base32": resp.get("secret_base32", ""),
+            "provisioning_uri": resp.get("provisioning_uri", ""),
+            "expires_in": resp.get("expires_in", 0),
+            "message": resp.get("message", ""),
+        }
+
+    _apply_login_result(resp, username, local_max_seconds)
+    logger.info("用户登录成功: %s (role=%s)", username, session_manager.role)
+    return None
+
+
+def _apply_login_result(
+    resp: dict, username: str, local_max_seconds: int | None = None
+) -> None:
+    """
+    把一次成功的登录/验证响应写入会话状态并持久化。
+
+    :param resp: 服务端返回的登录结果（含 token / refresh_token / 用户信息）
+    :param username: 用户名（服务端未返回时兜底）
+    :param local_max_seconds: 用户选择的登录有效期上限
+    """
     token = resp["token"]
     session_manager.token = token
+    session_manager.refresh_token = resp.get("refresh_token", "")
     session_manager.username = resp.get("username", username)
     session_manager.role = resp.get("role", "user")
     session_manager.user_id = resp.get("user_id")
     session_manager.token_expires_at = _decode_token_exp(token)
-    # 应用用户选择的本地会话上限；未传则保持当前值（默认 LOCAL_SESSION_TTL_DEFAULT）
+    if resp.get("expires_in"):
+        # 以服务端返回的 expires_in 为准（它已 clamp 到 ≤1 小时）
+        import time as _t
+
+        session_manager.token_expires_at = _t.time() + int(resp["expires_in"])
     if local_max_seconds is not None:
         session_manager.local_session_max_seconds = int(local_max_seconds)
     _save_session()
-    logger.info("用户登录成功: %s (role=%s)", username, session_manager.role)
+    # v1.11.0：登录成功后把本地 DEK 同步到服务端（供换设备恢复）。
+    #
+    # ⚠ 必须**异步**执行：该同步含「先查后写」两次网络往返，
+    # 若放在登录主路径上同步等待，服务端响应慢时会把登录界面卡住几秒。
+    # 后台线程执行 + 失败只记日志（本机仍可用 keyring 副本解密）。
+    import threading
+
+    threading.Thread(
+        target=_sync_dek_with_server, daemon=True, name="jf-dek-sync",
+    ).start()
+
+
+def _sync_dek_with_server() -> None:
+    """
+    把本地 DEK 同步到服务端（若服务端还没有）。
+
+    设计意图：DEK 平时只存本机密钥库；同步一份（服务端用主密钥包裹）
+    是为了「换电脑后仍能解密旧配置备份」。
+
+    **失败一律不抛出**：同步失败只影响换机恢复能力，
+    本机登入与本地解密必须照常工作。
+
+    安全说明：走 `http_client.post`（加密信封 + ECDH 通道），DEK 不以明文上网。
+    """
+    try:
+        from src.utils import local_crypto
+
+        # 先问服务端状态，三种情况分别处理：
+        #   ① 有可用 DEK   → 取回覆盖本地（换机恢复：新机器 keyring 是空的）
+        #   ② 有但解不开   → 明确告警，**不覆盖**（否则会永久丢失旧 DEK）
+        #   ③ 还没有       → 上传本地 DEK
+        existing = http_client.get("/api/v1/users/me/dek", {})
+
+        if existing.get("decrypt_failed"):
+            # M-1：服务端有包裹值但主密钥解不开 —— 必须让用户知道，
+            # 不能静默当成"没有 DEK"然后覆盖（那会让旧配置永久不可解）。
+            logger.error(
+                "服务端 DEK 无法解包（主密钥可能已更换）：本地加密配置将无法解密。"
+                "如需重置，请由用户在「设置」中确认后操作。"
+            )
+            return
+
+        if existing.get("has_dek") and existing.get("dek"):
+            # 换设备恢复：把服务端下发的 DEK 写入本机密钥库
+            local_crypto.save_dek_from_server(existing["dek"])
+            logger.info("已从服务端恢复本地 DEK（换设备场景）")
+            return
+
+        if existing.get("has_dek"):
+            # 有包裹值但服务端没给明文（异常态）→ 不动本地
+            return
+
+        dek = local_crypto.get_or_create_dek()
+        http_client.post(
+            "/api/v1/users/me/dek",
+            {"dek": local_crypto.dek_to_b64(dek)},
+        )
+        logger.info("本地 DEK 已同步到服务端（用于换设备恢复）")
+    except Exception as e:  # noqa: BLE001
+        # 不阻断登录；只在日志留线索
+        logger.warning("本地 DEK 同步失败（不影响本次登录）: %s", type(e).__name__)
+
+
+def verify_totp(challenge_token: str, code: str) -> None:
+    """
+    登录第二步：提交 TOTP 验证码完成登录。
+
+    :param challenge_token: 第一步返回的中间态令牌
+    :param code: 6 位验证码或恢复码
+    :raises ApiError: 验证码错误 / 中间态失效
+    """
+    resp = http_client.post("/api/v1/auth/totp/verify", {
+        "challenge_token": challenge_token,
+        "code": code,
+    })
+    _apply_login_result(resp, resp.get("username", ""))
+    logger.info("两步验证通过，登录成功: %s", session_manager.username)
+
+
+def confirm_totp_setup(challenge_token: str, code: str) -> list[str]:
+    """
+    登录第二步（另一分支）：完成 TOTP 首次配置。
+
+    :param challenge_token: 第一步返回的中间态令牌
+    :param code: 认证器显示的 6 位验证码
+    :returns: 一次性恢复码列表（**只返回这一次**，必须提示用户保存）
+    :raises ApiError: 验证码错误 / 中间态失效
+    """
+    resp = http_client.post("/api/v1/auth/totp/setup", {
+        "challenge_token": challenge_token,
+        "code": code,
+    })
+    _apply_login_result(resp, resp.get("username", ""))
+    logger.info("TOTP 配置完成: %s", session_manager.username)
+    return resp.get("recovery_codes", [])
 
 
 def refresh_token() -> None:
@@ -476,29 +636,54 @@ def refresh_token() -> None:
 
     :raises ApiError: 刷新失败（令牌已过期或无效）
     """
-    resp = http_client.post("/api/v1/auth/refresh", {
-        "token": session_manager.token,
+    resp = http_client.post("/api/v1/auth/renew", {
+        "refresh_token": session_manager.refresh_token,
     })
     token = resp["token"]
     session_manager.token = token
+    # refresh token 是**一次性**的：服务端每次续约都会轮换，必须同步更新
+    session_manager.refresh_token = resp.get("refresh_token", "")
     session_manager.token_expires_at = _decode_token_exp(token)
+    if resp.get("expires_in"):
+        import time as _t
+
+        session_manager.token_expires_at = _t.time() + int(resp["expires_in"])
     _save_session()
     logger.info("令牌刷新成功")
 
 
 def logout() -> None:
     """
-    退出登录，清除内存会话状态和持久化数据。
+    退出登录：**通知服务端吊销令牌** + 解除挂载 + 清除本地状态。
 
-    v1.7.0：同时解除云盘挂载与自动同步 —— 否则退出登录后目录仍被接管，
+    v1.11.0 修复（S-2 残留）：原实现**只清本地**，一个网络请求都不发。
+    后果：用户在桌面端点「退出登录」后，服务端的 access / refresh token
+    仍然完全有效 —— 只要令牌曾泄漏，登出等于没登出。
+    Web 端与移动端都会调 `/auth/logout`，只有桌面端漏了（三端不一致）。
+
+    v1.7.0 保留：同时解除云盘挂载与自动同步 —— 否则退出登录后目录仍被接管，
     且后台线程会拿着已失效的会话反复请求。
+
+    网络失败不阻断本地退出（用户意图是「我要退出」，不能因网络问题卡住）。
     """
+    # ① 先尽力通知服务端吊销（用当前仍有效的令牌）
+    if session_manager.token:
+        try:
+            http_client.post("/api/v1/auth/logout", {"token": session_manager.token})
+            logger.info("已通知服务端吊销登录令牌")
+        except Exception as e:  # noqa: BLE001
+            # 不阻断：服务端不可达时仍要能本地退出
+            logger.warning("登出请求发送失败（本地仍会退出）：%s", type(e).__name__)
+
+    # ② 解除挂载与同步
     try:
         from src.services import mount_sync_service
 
         mount_sync_service.disable_all_vfs()
     except Exception as e:  # noqa: BLE001 - 退出登录不应因挂载清理失败而中断
         logger.warning("退出登录时解除挂载失败：%s", type(e).__name__)
+
+    # ③ 清本地
     _clear_saved_session()
     session_manager.clear()
     logger.info("用户已退出登录")

@@ -775,87 +775,38 @@ Step 5：发布（devops）
 
 ## 10. 官网（website，独立模块）
 
-> 官网 = 官方宣传站 / 文档站 / 下载站，真身目录 `website/`，执行体 `.agents/skills/website/SKILL.md`。
-> **它不是产品的一部分**：不参与 §7 流水线，不被 tag / 产品发布触发，**必须人工触发更新**。
+> 官网 = 官方宣传站 / 文档站 / 下载站，真身目录 `website/`，
+> **执行细节全部在 `.agents/skills/website/SKILL.md`**（触发契约 / 数据来源 /
+> 门禁命令与判据 / 目录白名单 / CI 隔离 / 发布时序 / 部署，均以技能为准）。
+> 本节只保留**跨模块协作必须知道的边界**。
 
 ### 10.1 与产品流水线的关系（强制）
 
 | | 官网 |
 | --- | --- |
-| 触发 | **只有**用户明确说「更新官网 / 官网发布 / 官网改版」；技能内**禁止**注册自动化 / 定时任务 |
-| 与 tag 的关系 | **无关**。产品打 tag 不触发官网 CI，官网更新也不打 tag |
-| 与 devops 的关系 | 官网**不进入** Phase 8；devops 发布产品时不碰 `website/` |
-| 与版本号的关系 | **强制一致**：官网三处版本号（`website/package.json`、`website/package-lock.json`、`website/src/config/constants.ts`）由 `sync_version.py --scope website` 派生，镜像 tag 同版本 |
+| 触发 | **只有**用户明确说「更新官网 / 官网发布 / 官网改版」；**禁止**注册自动化 / 定时任务 |
+| 与 tag | **双向无关**：产品打 tag 不触发官网 CI，官网更新也不打 tag |
+| 与 devops | 官网**不进入** Phase 8；devops 发布产品时不碰 `website/` |
+| 与版本号 | **强制一致**：三处版本号由 `python scripts/sync_version.py --scope website` 派生 |
 
-### 10.2 内容唯一真相（禁止手抄）
-
-官网不得自建一份"文档副本"，内容一律现场解析项目真身，**漏更新必须能被门禁抓住**：
-
-| 内容 | 真身 | 官网消费方式 |
-| --- | --- | --- |
-| 功能特性 | 根 `README.md` §「功能特性」（速览表 + 小节） | `website/content/features.json` |
-| API 路由 | `jflove-server/src/controllers/*.py` | `website/content/api-routes.json` |
-| 明文白名单 | `jflove-server/src/main.py::_PLAIN_PATHS` | `website/content/meta.json` |
-| 各端产物 | GitHub Releases（匿名可读） | `website/content/releases.json`（`gen_releases.py` 构建期生成），**页面禁止手写体积 / 文件名**（判据⑬） |
-
-### 10.3 门禁（退出码即判据，全绿才算更新完成）
-
-```bash
-python website/scripts/extract_sources.py          # 重新抽取（只读项目，只写 website/content/）
-python website/scripts/gen_api_docs.py             # 接口清单（从 app.openapi()）
-python website/scripts/gen_releases.py             # 下载产物（从 GitHub Release）
-python scripts/check_website_sync.py               # ⑭ 条判据（①~⑬，含 ②b）
-python scripts/check_website_sync.py --self-test   # 门禁自证：喂坏数据必须被拦住
-python scripts/check_ui_facts.py                   # ⑧ 事实清单可溯源
-python scripts/check_skills.py                     # 技能形态 + 体积
-bash   website/scripts/verify-site.sh              # 本地端到端验证（8 项，退出码即判据）
-```
-
-| 判据 | 拦住什么 |
-| --- | --- |
-| ① 内容新鲜度 | 项目改了、官网没跟上 |
-| ② 版本号一致性 | 官网版本号与 `version.json` 漂移 |
-| ②b 版本快照 | 改了版本但没重跑抽取器（`meta.json` 仍是旧版本） |
-| ③ 特性无遗漏 | 速览表 / 小节 / manifest 三方不一致 |
-| ④ API 无遗漏 | controller 里有接口没进官网 |
-| ⑤ 明文白名单 | 安全说明与 §9.1 实现漂移 |
-| ⑥ 页面消费数据源 | 页面硬编码特性 / 路由，绕过 manifest |
-| ⑦ 指引有据可查 | 操作指引里的 UI 文案在事实清单里找不到（臆造按钮） |
-| ⑧ 事实清单可溯源 | 事实清单里的文案在源码里不存在 |
-| ⑨ Logo 一致 | 官网 Logo 与产品 Logo 不一致 |
-| ⑩ OpenAPI 一致 | 接口文档数据陈旧 / 两条管线不一致 |
-| ⑪ 设计规范 | 设计稿出现渐变 / 大圆角 / 外链 / 字母方块 Logo |
-| ⑫ 截图版本绑定 | 截图不是当前版本，或图被换但台账没更新 |
-| ⑬ Release 产物一致 | 下载页文件名/体积与 Release 不符（**死链**） |
-
-> **门禁自身必须反向验证过**（`--self-test`）：喂坏数据仍绿 = 门禁不可信，先修门禁。
-
-### 10.4 写盘边界（硬边界）
+### 10.2 写盘边界（硬边界）
 
 - **允许**：`website/**`、`.agents/skills/website/**`、`文档记录/官网记录/<版本号>.md`、
-  `scripts/check_website_sync.py`、`website-deploy` 相关那一条 workflow。
+  `scripts/check_website_sync.py`、官网那条 workflow。
 - **禁止**：产品四端源码、`jflove-db/`、`文档记录/`（除官网记录）、其它技能、`.git/`、`.gitignore`。
 - 收尾必须 `git status --porcelain` 自证白名单外为空。
 
-### 10.5 CI 隔离（强制）
+### 10.3 CI 隔离（强制）
 
-| | 产品 CI（5 条） | 官网 CI（`website-deploy.yml`） |
-| --- | --- | --- |
-| 触发 | `push: tags: v*` | `workflow_dispatch` + `push: branches:[main] paths:[website/**]` |
-| 打 tag | 全部触发 | **不触发**（`branches` 不匹配 tag 事件） |
-| 改产品代码 | — | **不触发**（`paths` 不匹配） |
+产品 CI 只由 `push: tags: v*` 触发；官网 CI 只由 `workflow_dispatch` 与
+`push: branches:[main] paths:[website/**]` 触发，**互不触发**。
+改动该 workflow 后必须自证 `grep -nE "tags:|'v\*'" .github/workflows/website-deploy.yml` **无输出**。
 
-改动该 workflow 后必须自证：`grep -nE "tags:|'v\*'" .github/workflows/website-deploy.yml` **无输出**。
+### 10.4 门禁即判据
 
-### 10.6 发布与回验（与 §7.3 Phase 8 第 0/7 步同口径）
+官网更新完成的唯一标准是 `scripts/check_website_sync.py` **退出码 0**
+（含其 `--self-test` 反向验证）；命令清单、①~⑬ 判据含义、内容真身映射表、
+发布与回验步骤、部署约定，**全部见 website 技能**，本节不重复。
 
-1. 更新完成 → **主动询问用户是否触发官网 CICD**；用户不同意就停在工作区（本地已验证）。
-2. 用户同意 → commit + push（**git 写操作必须用户逐次同意**，见 §6.5 E）→ 触发 `website-deploy`。
-3. 等 CI 绿 → **拉回产物验证**：`docker pull ghcr.io/<owner>/jflove-website:<版本>` → `docker run` →
-   逐路由状态码 + 双视口截图。**"CI 绿了"不等于完成**。
-4. 每轮产出 `文档记录/官网记录/<版本号>.md`（项目变化 → 官网改动 → 判据，30 秒可核完）。
-
-### 10.7 部署（域名 / HTTPS 后置）
-
-官网镜像只暴露 `:80`；TLS、域名、反向代理由部署侧决定，**不写进镜像**。
-`docker-compose.yml` 示例随 Step 3 交付，不引入额外依赖。
+> **发布前必须先发产品**：官网下载链接指向 GitHub Release 资产，
+> Release 未就绪时官网链接是死链。顺序与回验步骤见技能「发布时序」。

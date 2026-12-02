@@ -33,6 +33,10 @@ class SessionManager {
   String serverUrl = '';
 
   String token = '';
+
+  /// v1.11.0 认证体系 v2.0：一次性刷新令牌（用于无感主动续约）
+  /// 注意：它不是 JWT，不能访问业务接口，只能换新令牌。
+  String refreshToken = '';
   int? userId;
   String username = '';
   String role = '';
@@ -59,6 +63,7 @@ class SessionManager {
   Future<void> saveToStorage() async {
     final data = {
       'token': token,
+      'refreshToken': refreshToken,
       'userId': userId?.toString() ?? '',
       'username': username,
       'role': role,
@@ -75,6 +80,7 @@ class SessionManager {
   /// 从安全存储加载持久化字段
   Future<void> loadFromStorage() async {
     token = await _storage.read(key: 'token') ?? '';
+    refreshToken = await _storage.read(key: 'refreshToken') ?? '';
     userId = int.tryParse(await _storage.read(key: 'userId') ?? '');
     username = await _storage.read(key: 'username') ?? '';
     role = await _storage.read(key: 'role') ?? '';

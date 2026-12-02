@@ -169,13 +169,47 @@ def _h_auth_login(p: dict) -> dict:
     `auth_service.login()` 会同时完成：写 session_manager + 持久化 session.json。
     """
     max_seconds = p.get("local_max_seconds")
-    auth_service.login(
+    step = auth_service.login(
         str(p.get("username", "")),
         str(p.get("password", "")),
         int(max_seconds) if max_seconds else None,
     )
+    # v1.11.0 认证体系 v2.0：登录可能停在两步验证的中间态。
+    # 此时**不是**错误，而是需要前端继续引导用户（输入验证码 / 完成配置）。
+    if step:
+        return step
     _EVENTS.publish("auth.login", {"username": session_manager.username})
     return _session_view()
+
+
+def _h_auth_totp_verify(p: dict) -> dict:
+    """
+    登录第二步：提交 TOTP 验证码完成登录。
+
+    参数：`challenge_token`（第一步返回）、`code`（6 位验证码或恢复码）。
+    """
+    auth_service.verify_totp(
+        str(p.get("challenge_token", "")),
+        str(p.get("code", "")),
+    )
+    _EVENTS.publish("auth.login", {"username": session_manager.username})
+    return _session_view()
+
+
+def _h_auth_totp_setup(p: dict) -> dict:
+    """
+    登录第二步（另一分支）：完成 TOTP 首次配置。
+
+    返回一次性恢复码 —— 桥把它交给前端展示，**只返回这一次**。
+    """
+    codes = auth_service.confirm_totp_setup(
+        str(p.get("challenge_token", "")),
+        str(p.get("code", "")),
+    )
+    _EVENTS.publish("auth.login", {"username": session_manager.username})
+    view = _session_view()
+    view["recovery_codes"] = codes
+    return view
 
 
 def _h_auth_init_admin(p: dict) -> dict:
@@ -278,6 +312,9 @@ WHITELIST: dict[str, dict[str, Callable[[dict], Any]]] = {
         "session": _h_auth_session,
         "refresh_key_exchange": _h_auth_refresh_key_exchange,
         "logout": _h_auth_logout,
+        # v1.11.0 认证体系 v2.0：两步验证
+        "totp_verify": _h_auth_totp_verify,
+        "totp_setup": _h_auth_totp_setup,
     },
     "demo": {"progress": _h_demo_progress},
     # 文件操作 + 原生对话框（N7-a）：上传/下载/加密全部在 Python 服务层完成

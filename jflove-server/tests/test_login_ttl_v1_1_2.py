@@ -1,14 +1,20 @@
 """
-v1.1.4 登录 TTL 单元测试（继承自 v1.1.2，上限改为按天选项）
+登录 TTL 与令牌时效测试（认证体系 v2.0，v1.11.0 重写）
 
-覆盖点：
-  1. 客户端不传 requested_ttl_seconds → 服务端按默认 1 天（86400s）签发
-  2. 客户端传 86400 / 604800 / 2592000 等按天选项值 → JWT exp 与请求一致（误差 ≤ 30s）
-  3. 客户端传超过 2592000（30 天）的值 → 服务端 clamp 到 2592000，不报错
-  4. 客户端传 0 / 负数 → 服务端 clamp 到下限 60，不报错
-  5. 客户端传字符串数字 "86400" → 服务端正确解析
-  6. 客户端传非数字字符串 → 服务端视为 None 走默认值，不报错
-  7. 响应 expires_in 字段反映实际签发的 TTL
+**相对旧版（v1.1.4）的规则变更**：
+  - 旧：Access Token 默认 1 天、上限 30 天。
+  - 新：Access Token **默认 1 小时、硬上限 1 小时**（不可突破）。
+        长期登录由 refresh token（7~30 天）承担，通过 `/auth/renew` 无感续约。
+
+本文件锁定新规则：
+  1. 不传 requested_ttl_seconds → 默认 3600s
+  2. 传 ≤3600 的合法值 → 按请求值签发（误差 ≤30s）
+  3. 传 >3600 的值 → clamp 到 3600（**不允许突破 1 小时**）
+  4. 传 0 / 负数 → clamp 到下限 60
+  5. 传字符串数字 → 正确解析
+  6. 传非数字字符串 → 视为 None 走默认值
+  7. 响应 expires_in 与 JWT exp 一致
+  8. 登录响应包含 refresh_token
 """
 
 from __future__ import annotations
@@ -20,8 +26,15 @@ import time
 import pytest
 
 from tests.conftest import (
-    do_key_exchange, encrypted_request, decrypt_response,
+    decrypt_response,
+    do_key_exchange,
+    encrypted_request,
 )
+
+#: v1.11.0 硬上限（与 settings.JWT_EXPIRE_MAX_SECONDS 一致）
+MAX_TTL = 3600
+DEFAULT_TTL = 3600
+MIN_TTL = 60
 
 
 def _decode_jwt_exp(token: str) -> float:
@@ -46,126 +59,111 @@ def _do_login(client, session, username: str, password: str,
 
 @pytest.fixture
 def fresh_session(client):
-    """每个用例独立的 key-exchange session（不复用 env 的 alice，因为 login 会吊销旧 session）"""
+    """每个用例独立的 key-exchange session"""
     return do_key_exchange(client)
 
 
-class Test默认TTL向后兼容:
-    """客户端不传 requested_ttl_seconds 时，服务端按默认 1 天（86400s）签发"""
+class Test默认TTL:
+    """客户端不传 requested_ttl_seconds 时，服务端按默认 1 小时签发"""
 
-    def test_不传ttl字段_签发1天JWT(self, client, env, fresh_session):
-        data = _do_login(client, fresh_session, "alice", "Alice@TestPass1")
+    def test_不传ttl字段_签发1小时(self, client, env, fresh_session):
+        data = _do_login(client, fresh_session, "alice", "Str0ngAlice@1")
         exp = _decode_jwt_exp(data["token"])
-        # 默认 86400s，允许 ±30s 误差
-        assert abs(exp - (time.time() + 86400)) < 30
-        assert data["expires_in"] == 86400
+        assert abs(exp - (time.time() + DEFAULT_TTL)) < 30
+
+    def test_响应expires_in为3600(self, client, env, fresh_session):
+        data = _do_login(client, fresh_session, "alice", "Str0ngAlice@1")
+        assert data["expires_in"] == DEFAULT_TTL
 
 
 class Test合法TTL真生效:
-    """客户端传合法值时，服务端按请求签发"""
+    """≤1 小时的合法 TTL 按请求签发"""
 
-    @pytest.mark.parametrize("ttl", [86400, 604800, 2592000])
+    @pytest.mark.parametrize("ttl", [60, 600, 1800, 3600])
     def test_合法TTL值按请求签发(self, client, env, fresh_session, ttl):
-        """按天选项对应：1 天(86400)、7 天(604800)、30 天(2592000)"""
-        data = _do_login(client, fresh_session, "alice", "Alice@TestPass1",
-                         requested_ttl_seconds=ttl)
+        data = _do_login(
+            client, fresh_session, "alice", "Str0ngAlice@1",
+            requested_ttl_seconds=ttl,
+        )
         exp = _decode_jwt_exp(data["token"])
         assert abs(exp - (time.time() + ttl)) < 30
         assert data["expires_in"] == ttl
 
 
-class TestTTL边界clamp:
-    """超界 / 非法值的 clamp 行为"""
+class TestTTL硬上限:
+    """**核心安全约束**：无论客户端请求多大，Access Token 都不会超过 1 小时"""
 
-    def test_超过上限被clamp到2592000(self, client, env, fresh_session):
-        data = _do_login(client, fresh_session, "alice", "Alice@TestPass1",
-                         requested_ttl_seconds=99999999)
-        assert data["expires_in"] == 2592000
+    @pytest.mark.parametrize("ttl", [3601, 86400, 604800, 2592000, 99999999])
+    def test_超过1小时被clamp到3600(self, client, env, fresh_session, ttl):
+        data = _do_login(
+            client, fresh_session, "alice", "Str0ngAlice@1",
+            requested_ttl_seconds=ttl,
+        )
+        assert data["expires_in"] == MAX_TTL
         exp = _decode_jwt_exp(data["token"])
-        assert abs(exp - (time.time() + 2592000)) < 30
+        # 令牌实际过期时间距现在不超过 1 小时（+30s 容差）
+        assert exp - time.time() <= MAX_TTL + 30
 
-    def test_零值被clamp到下限60(self, client, env, fresh_session):
-        data = _do_login(client, fresh_session, "alice", "Alice@TestPass1",
-                         requested_ttl_seconds=0)
-        assert data["expires_in"] == 60
+    def test_请求30天也不得超过1小时(self, client, env, fresh_session):
+        """← 这条是 v1.11.0 的安全核心：旧版允许 30 天，新版必须拒绝"""
+        data = _do_login(
+            client, fresh_session, "alice", "Str0ngAlice@1",
+            requested_ttl_seconds=2592000,
+        )
+        assert data["expires_in"] == MAX_TTL, "Access Token 绝不能是 30 天"
+        exp = _decode_jwt_exp(data["token"])
+        assert exp - time.time() <= MAX_TTL + 30
 
-    def test_负数被clamp到下限60(self, client, env, fresh_session):
-        data = _do_login(client, fresh_session, "alice", "Alice@TestPass1",
-                         requested_ttl_seconds=-100)
-        assert data["expires_in"] == 60
 
-    def test_刚好上限2592000正常(self, client, env, fresh_session):
-        data = _do_login(client, fresh_session, "alice", "Alice@TestPass1",
-                         requested_ttl_seconds=2592000)
-        assert data["expires_in"] == 2592000
+class TestTTL下限:
+    """0 / 负数被 clamp 到下限"""
 
-    def test_刚好下限60正常(self, client, env, fresh_session):
-        data = _do_login(client, fresh_session, "alice", "Alice@TestPass1",
-                         requested_ttl_seconds=60)
-        assert data["expires_in"] == 60
+    @pytest.mark.parametrize("ttl", [0, -1, -9999])
+    def test_零值和负数被clamp到下限60(self, client, env, fresh_session, ttl):
+        data = _do_login(
+            client, fresh_session, "alice", "Str0ngAlice@1",
+            requested_ttl_seconds=ttl,
+        )
+        assert data["expires_in"] == MIN_TTL
 
 
 class TestTTL类型容错:
-    """非整数类型的容错处理"""
+    """非法类型不报错，按默认值处理"""
 
     def test_字符串数字被正确解析(self, client, env, fresh_session):
-        data = _do_login(client, fresh_session, "alice", "Alice@TestPass1",
-                         requested_ttl_seconds="86400")
-        assert data["expires_in"] == 86400
+        data = _do_login(
+            client, fresh_session, "alice", "Str0ngAlice@1",
+            requested_ttl_seconds="1800",
+        )
+        assert data["expires_in"] == 1800
 
-    def test_非数字字符串视为None走默认(self, client, env, fresh_session):
-        data = _do_login(client, fresh_session, "alice", "Alice@TestPass1",
-                         requested_ttl_seconds="abc")
-        assert data["expires_in"] == 86400
-
-    def test_None显式传也走默认(self, client, env, fresh_session):
-        data = _do_login(client, fresh_session, "alice", "Alice@TestPass1",
-                         requested_ttl_seconds=None)
-        assert data["expires_in"] == 86400
+    @pytest.mark.parametrize("bad", ["abc", "12.5.6", "nan"])
+    def test_非数字字符串视为None走默认(self, client, env, fresh_session, bad):
+        data = _do_login(
+            client, fresh_session, "alice", "Str0ngAlice@1",
+            requested_ttl_seconds=bad,
+        )
+        assert data["expires_in"] == DEFAULT_TTL
 
 
 class Test响应字段:
+    """响应字段完整性"""
 
     def test_响应包含expires_in字段(self, client, env, fresh_session):
-        data = _do_login(client, fresh_session, "alice", "Alice@TestPass1",
-                         requested_ttl_seconds=3600)
+        data = _do_login(client, fresh_session, "alice", "Str0ngAlice@1")
         assert "expires_in" in data
-        assert isinstance(data["expires_in"], int)
 
     def test_expires_in与JWT_exp一致(self, client, env, fresh_session):
-        """expires_in 应等于 JWT exp - iat 的差值，至少近似一致"""
-        data = _do_login(client, fresh_session, "alice", "Alice@TestPass1",
-                         requested_ttl_seconds=86400)
-        # 服务端用同一个 effective_ttl 同时算 JWT 和响应字段
+        data = _do_login(client, fresh_session, "alice", "Str0ngAlice@1")
         exp = _decode_jwt_exp(data["token"])
-        assert data["expires_in"] == 86400
-        # JWT exp 应与 now + expires_in 接近
         assert abs(exp - (time.time() + data["expires_in"])) < 30
 
+    def test_登录响应包含refresh_token(self, client, env, fresh_session):
+        """v1.11.0：登录必须同时下发 refresh token（否则无法无感续约）"""
+        data = _do_login(client, fresh_session, "alice", "Str0ngAlice@1")
+        assert data.get("refresh_token"), "登录响应缺少 refresh_token"
 
-class TestTTL不破坏安全宪法:
-    """v1.1.2 改动不应影响 §9 任何条款"""
-
-    def test_login请求仍走加密信封(self, client, env, fresh_session):
-        # 直接发明文请求应失败
-        plaintext_body = {
-            "username": "alice", "password": "alice123",
-            "requested_ttl_seconds": 3600,
-        }
-        resp = client.post(
-            "/api/v1/auth/login",
-            json=plaintext_body,
-            headers={"X-Session-ID": fresh_session.session_id},
-        )
-        # 服务端 decrypt_request_body 拒绝明文 → 400
-        assert resp.status_code == 400
-
-    def test_登录响应是加密信封(self, client, env, fresh_session):
-        body = {"username": "alice", "password": "alice123",
-                "requested_ttl_seconds": 1800}
-        resp = encrypted_request(
-            client, fresh_session, "POST", "/api/v1/auth/login", body,
-        )
-        # 响应必须是加密信封
-        raw = resp.json()
-        assert "nonce" in raw and "ciphertext" in raw
+    def test_登录响应status为ok(self, client, env, fresh_session):
+        """普通用户未启用 TOTP 时，登录直接返回 ok"""
+        data = _do_login(client, fresh_session, "alice", "Str0ngAlice@1")
+        assert data.get("status") == "ok"

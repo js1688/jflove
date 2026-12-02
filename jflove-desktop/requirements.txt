@@ -10,3 +10,9 @@ fusepy==3.0.1; sys_platform != "win32"
 paramiko==4.0.0
 # v1.10.0：Windows 本机终端 ConPTY（其他平台不安装）
 pywinpty==3.1.2; sys_platform == "win32"
+# v1.11.0 认证体系 v2.0：本地配置加密的 DEK 存放于操作系统密钥库
+#   Windows → DPAPI / macOS → Keychain / Linux → Secret Service
+# ⚠ 必须显式声明：它不会被其他依赖间接引入（`pip show keyring` 的
+#   Required-by 为空）。缺失时 local_crypto 会降级为**明文写盘**，
+#   等于本地加密特性静默失效（S-7 缺陷）。
+keyring==25.7.0

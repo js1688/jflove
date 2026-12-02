@@ -65,6 +65,9 @@ async def _upload_cleanup_loop() -> None:
                 )
                 await upload_cleanup_service.run_auto_cleanup(db)
                 file_service.prune_merge_progress()
+                # v1.11.0：清理过期的内存会话密钥与登录中间态。
+                # 旧版 `_session_store` 只增不减，可被 key-exchange 撑爆内存。
+                auth_service.prune_expired_sessions()
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001
@@ -123,7 +126,7 @@ async def _repair_db_factory():
 
 app = FastAPI(
     title="JFLove Server",
-    version="1.10.26",
+    version="1.11.0",
     lifespan=lifespan,
 )
 

@@ -3,9 +3,9 @@
   "openapi": "3.1.0",
   "info": {
     "title": "JFLove Server",
-    "version": "1.10.23"
+    "version": "1.11.0"
   },
-  "total": 75,
+  "total": 90,
   "groupCount": 12,
   "groups": [
     {
@@ -179,6 +179,172 @@
           "description": "取消指定上传会话，清理服务端临时分片文件。\n\n路径参数：\n- `upload_id`：上传会话 ID\n\n请求体（加密后）字段：\n- `token`：JWT 令牌",
           "tag": "文件管理",
           "operationId": "cancel_upload_api_v1_files_upload__upload_id__delete",
+          "plain": false,
+          "hasRequestBody": false
+        }
+      ]
+    },
+    {
+      "tag": "用户管理",
+      "count": 16,
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/users",
+          "summary": "获取用户列表",
+          "description": "获取系统中所有用户的信息（不含密码哈希）。\n\n请求体（加密后）字段：\n- `token`：管理员 JWT 令牌\n\n响应体（加密后）字段：\n- `users`：用户列表，每项含 `id`、`username`、`role`、`enabled`、`created_at`",
+          "tag": "用户管理",
+          "operationId": "list_users_api_v1_users_get",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/users",
+          "summary": "创建普通用户",
+          "description": "创建一个新的普通用户账号，密码使用 bcrypt 哈希存储。\n\n请求体（加密后）字段：\n- `token`：管理员 JWT 令牌\n- `username`：用户名（系统唯一；含已软删除的历史行，见删除接口说明）\n- `password`：初始密码\n\n响应体（加密后）字段：\n- `id`：新用户的主键 ID\n- `message`：操作结果描述\n\n注：重名（含同名已删除账号）返回 400 与明确文案，不会暴露数据库原始错误。",
+          "tag": "用户管理",
+          "operationId": "create_user_api_v1_users_post",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/v1/users/me/dek",
+          "summary": "清除本地配置加密密钥（DEK）",
+          "description": "**破坏性操作**：清除后客户端本地加密的配置文件将无法解密。\n\n仅在用户明确要求「重置本地加密」时调用。\n\n请求体（加密后）字段：\n- `token`：当前用户 JWT 令牌",
+          "tag": "用户管理",
+          "operationId": "clear_my_dek_api_v1_users_me_dek_delete",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/users/me/dek",
+          "summary": "获取本地配置加密密钥（DEK 包裹值）",
+          "description": "客户端用它解密本地加密的配置文件。\n\n**安全模型（KEK/DEK 信封）**：\n- DEK 由客户端生成，服务端**从不持有明文 DEK**；\n- 服务端只存 `主密钥(DEK)` 包裹值，数据库泄漏 ≠ DEK 泄漏；\n- 客户端把 DEK 存进操作系统密钥库，磁盘上只有配置文件的密文。\n\n响应体（加密后）字段：\n- `has_dek`：该用户是否已初始化 DEK\n- `dek`：**明文 DEK**（Base64，32 字节；`has_dek=false` 时为 null）。\n  它经 ECDH+ChaCha20 加密通道下发，不会以明文出现在网络上。\n  客户端收到后应写入操作系统密钥库/IndexedDB，用于解密本地配置。",
+          "tag": "用户管理",
+          "operationId": "get_my_dek_api_v1_users_me_dek_get",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/users/me/dek",
+          "summary": "保存本地配置加密密钥（DEK）",
+          "description": "客户端首次登录时生成 DEK 并上传，服务端用主密钥包裹后存储。\n\n请求体（加密后）字段：\n- `token`：当前用户 JWT 令牌\n- `dek`：客户端生成的 32 字节 DEK（Base64）\n\n**注意**：DEK 一旦丢失，本地加密的配置文件将无法解密。客户端应同时把 DEK 存入操作系统密钥库作为冗余。",
+          "tag": "用户管理",
+          "operationId": "set_my_dek_api_v1_users_me_dek_post",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/users/me/password",
+          "summary": "修改自己的密码",
+          "description": "**管理员与普通用户都可用** —— 这是管理员自身改密码的入口。\n\n必须提供原密码（防止会话劫持后改密锁死账号）。\n改密成功后本账号全部令牌立即失效，需重新登录。\n\n请求体（加密后）字段：\n- `token`：当前用户 JWT 令牌\n- `old_password`：原密码\n- `new_password`：新密码（受强度策略约束）",
+          "tag": "用户管理",
+          "operationId": "my_change_password_api_v1_users_me_password_post",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/users/me/totp",
+          "summary": "查询自己的两步验证状态",
+          "description": "**管理员与普通用户都可用。**\n\n请求体（加密后）字段：\n- `token`：当前用户的 JWT 令牌\n\n响应体（加密后）字段：\n- `enabled`：是否已启用\n- `required`：是否被强制（管理员恒为 true）\n- `confirmed_at`：配置完成时间",
+          "tag": "用户管理",
+          "operationId": "my_totp_status_api_v1_users_me_totp_get",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/users/me/totp/confirm",
+          "summary": "开启自己的两步验证（第二步：提交验证码）",
+          "description": "验证用户确实已把密钥导入认证器，然后落库。\n\n请求体（加密后）字段：\n- `token`：当前用户 JWT 令牌\n- `challenge_token`：`me/totp/setup` 返回的令牌\n- `code`：认证器显示的 6 位验证码\n\n响应体（加密后）字段：\n- `message`：结果提示\n- `recovery_codes`：恢复码列表（**只返回这一次**，请引导用户妥善保存）",
+          "tag": "用户管理",
+          "operationId": "my_totp_confirm_api_v1_users_me_totp_confirm_post",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/users/me/totp/reset",
+          "summary": "重置自己的两步验证",
+          "description": "**管理员与普通用户都可用。** 用于「换手机 / 认证器丢失」自救。\n\n出于安全考虑，**必须验证当前密码** —— 否则会话被劫持时\n攻击者可直接重置 TOTP 绕过两步验证。\n\n重置后本账号全部令牌立即失效，需重新登录。\n\n请求体（加密后）字段：\n- `token`：当前用户 JWT 令牌\n- `password`：当前密码（必填）",
+          "tag": "用户管理",
+          "operationId": "my_totp_reset_api_v1_users_me_totp_reset_post",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/users/me/totp/setup",
+          "summary": "开启自己的两步验证（第一步：获取密钥）",
+          "description": "**管理员与普通用户都可用** —— 这是管理员自身启用 TOTP 的入口。\n\n返回密钥与 `otpauth://` URI，客户端渲染二维码；用户导入认证器后，\n再调用 `POST /users/me/totp/confirm` 提交验证码完成配置。\n\n请求体（加密后）字段：\n- `token`：当前用户 JWT 令牌\n\n响应体（加密后）字段：\n- `secret_base32`：Base32 密钥（供手动输入）\n- `provisioning_uri`：`otpauth://` URI（供二维码/深链）\n- `challenge_token`：确认步骤需要回传的令牌\n- `expires_in`：该配置会话有效期（秒）",
+          "tag": "用户管理",
+          "operationId": "my_totp_setup_api_v1_users_me_totp_setup_post",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/v1/users/{user_id}",
+          "summary": "删除用户",
+          "description": "软删除指定用户账号（管理员账号不可删除）。\n\n注：`users.username` 是全局唯一约束且不区分是否删除，因此被软删除的\n用户名仍被历史行占用，无法再次创建同名账号 —— 这一点在创建接口会返回\n明确的 400 文案说明（而不是数据库原始错误）。\n\n路径参数：\n- `user_id`：目标用户 ID\n\n请求体（加密后）字段：\n- `token`：管理员 JWT 令牌",
+          "tag": "用户管理",
+          "operationId": "delete_user_api_v1_users__user_id__delete",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "PUT",
+          "path": "/api/v1/users/{user_id}/enabled",
+          "summary": "启用或禁用用户",
+          "description": "切换指定用户账号的启用状态（管理员账号不可操作）。\n\n路径参数：\n- `user_id`：目标用户 ID\n\n请求体（加密后）字段：\n- `token`：管理员 JWT 令牌\n- `enabled`：`true` 启用，`false` 禁用",
+          "tag": "用户管理",
+          "operationId": "set_enabled_api_v1_users__user_id__enabled_put",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "PUT",
+          "path": "/api/v1/users/{user_id}/password",
+          "summary": "修改用户密码",
+          "description": "重置指定用户的密码，新密码使用 bcrypt 重新哈希存储。\n\n路径参数：\n- `user_id`：目标用户 ID\n\n请求体（加密后）字段：\n- `token`：管理员 JWT 令牌\n- `password`：新密码",
+          "tag": "用户管理",
+          "operationId": "update_password_api_v1_users__user_id__password_put",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "PUT",
+          "path": "/api/v1/users/{user_id}/totp/required",
+          "summary": "设置是否强制用户启用两步验证",
+          "description": "管理员控制普通用户是否必须启用 TOTP。\n\n**管理员账号始终强制，不可通过本接口关闭。**\n\n路径参数：\n- `user_id`：目标用户 ID\n\n请求体（加密后）字段：\n- `token`：管理员 JWT 令牌\n- `required`：`true` 强制启用，`false` 不强制",
+          "tag": "用户管理",
+          "operationId": "set_user_totp_required_api_v1_users__user_id__totp_required_put",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/users/{user_id}/totp/reset",
+          "summary": "重置用户的两步验证",
+          "description": "清除指定用户的 TOTP 配置（密钥与恢复码一并清除），并强制该用户重新登录。\n\n使用场景：用户换手机 / 手机丢失 / 认证器数据丢失。\n\n**注意**：若该用户被管理员强制要求两步验证（`totp_required=1`），\n重置后其下次登录会重新进入「引导配置」流程，而不是直接放行。\n\n路径参数：\n- `user_id`：目标用户 ID\n\n请求体（加密后）字段：\n- `token`：管理员 JWT 令牌",
+          "tag": "用户管理",
+          "operationId": "reset_user_totp_api_v1_users__user_id__totp_reset_post",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/users/{user_id}/totp/status",
+          "summary": "查询用户的两步验证状态",
+          "description": "返回指定用户的 TOTP 启用/强制状态，供管理端展示。\n\n路径参数：\n- `user_id`：目标用户 ID\n\n请求体（加密后）字段：\n- `token`：管理员 JWT 令牌\n\n响应体（加密后）字段：\n- `enabled`：是否已启用\n- `required`：是否被强制\n- `confirmed_at`：首次配置完成时间",
+          "tag": "用户管理",
+          "operationId": "get_user_totp_status_api_v1_users__user_id__totp_status_get",
           "plain": false,
           "hasRequestBody": false
         }
@@ -407,6 +573,102 @@
       ]
     },
     {
+      "tag": "认证",
+      "count": 9,
+      "operations": [
+        {
+          "method": "GET",
+          "path": "/api/v1/auth/admin-exists",
+          "summary": "检查管理员是否已存在",
+          "description": "客户端启动时调用，判断是否需要引导用户完成初始化流程。\n\n**此接口为明文接口，不含敏感信息。**",
+          "tag": "认证",
+          "operationId": "admin_exists_api_v1_auth_admin_exists_get",
+          "plain": true,
+          "hasRequestBody": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/auth/init-admin",
+          "summary": "初始化管理员账号",
+          "description": "系统首次使用时创建管理员账号。若管理员已存在则返回 400。\n\n请求体（加密后）字段：\n- `username`：管理员用户名\n- `password`：管理员密码（受强度策略约束，至少 8 位）",
+          "tag": "认证",
+          "operationId": "init_admin_api_v1_auth_init_admin_post",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/auth/key-exchange",
+          "summary": "密钥交换",
+          "description": "客户端与服务端进行 X25519 ECDH 密钥交换，派生 ChaCha20-Poly1305 会话密钥。\n\n- 首次交换：不携带 `X-Session-ID`，`refresh` 传 `false`。\n- 密钥刷新：携带旧 `X-Session-ID`，`refresh` 传 `true`。\n- **此接口为唯一明文接口，请求/响应均不加密。**\n- 单 IP 每分钟最多 30 次（防内存耗尽）。",
+          "tag": "认证",
+          "operationId": "key_exchange_api_v1_auth_key_exchange_post",
+          "plain": true,
+          "hasRequestBody": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/auth/login",
+          "summary": "用户登录（第一步：密码）",
+          "description": "使用用户名和密码登录。\n\n**注意：本接口不保证直接返回令牌。** 响应 `status` 字段有三种取值：\n- `ok`：直接返回 `token` / `refresh_token`（未启用两步验证）\n- `totp_required`：需再调用 `POST /auth/totp/verify` 提交验证码\n- `totp_setup_required`：需先调用 `POST /auth/totp/setup` 完成配置\n\n请求体（加密后）字段：\n- `username`：用户名\n- `password`：密码\n- `requested_ttl_seconds`（可选）：请求的 Access Token 有效期。\n  **服务端硬上限 1 小时**，超过会被 clamp；该值同时决定 refresh token 时长\n  （7~30 天范围内）。\n\n响应体（加密后）字段（`status=ok` 时）：\n- `token`：Access Token（≤1 小时）\n- `refresh_token`：刷新令牌（一次性，用于无感续约）\n- `expires_in`：Access Token 实际有效期（秒）\n- `role` / `username` / `user_id`：账号信息",
+          "tag": "认证",
+          "operationId": "login_api_v1_auth_login_post",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/auth/logout",
+          "summary": "登出",
+          "description": "清理服务端会话密钥并吊销当前会话记录。\n\n客户端同时应清除本地持久化的令牌与密钥。\n\n请求体（加密后）字段：\n- `token`（可选）：当前 Access Token\n- `refresh_token`（可选）：用于彻底吊销刷新令牌",
+          "tag": "认证",
+          "operationId": "logout_api_v1_auth_logout_post",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/auth/refresh",
+          "summary": "（兼容）刷新 JWT 令牌",
+          "description": "**已废弃**，请改用 `POST /auth/renew`。\n\n保留此接口仅为兼容旧客户端：内部按 renew 语义处理 ——\n请求体传 `refresh_token` 或旧的 `token`（旧 token 会按 refresh 语义查找，\n找不到则返回 401，强制客户端升级）。",
+          "tag": "认证",
+          "operationId": "refresh_token_legacy_api_v1_auth_refresh_post",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/auth/renew",
+          "summary": "令牌续约（主动续约，refresh token 轮换）",
+          "description": "用 refresh token 换一组新令牌。**客户端应在 Access Token 到期前主动调用**，\n而不是等接口返回 401 后重试 —— 后者会打断上传/下载等长任务。\n\n安全特性：refresh token 一次性使用。若检测到重放（已用过的令牌再次出现），\n服务端会吊销该用户全部 refresh token 并要求重新登录。\n\n请求体（加密后）字段：\n- `refresh_token`：登录时获得的刷新令牌\n\n响应体（加密后）字段：\n- `token`：新 Access Token\n- `refresh_token`：**新** refresh token（旧的同时作废）\n- `expires_in`：新 Access Token 有效期（秒）",
+          "tag": "认证",
+          "operationId": "renew_api_v1_auth_renew_post",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/auth/totp/setup",
+          "summary": "登录时完成两步验证初始配置",
+          "description": "在 `POST /auth/login` 返回 `status=totp_setup_required` 后调用。\n\n用户需把 `secret_base32` 或 `provisioning_uri` 导入认证器 App，\n然后提交一次验证码以确认配置成功。\n\n请求体（加密后）字段：\n- `challenge_token`：登录时返回的中间态令牌\n- `code`：认证器当前显示的 6 位验证码\n\n响应体：登录成功字段 + `recovery_codes`（**恢复码只返回这一次**，请引导用户保存）。",
+          "tag": "认证",
+          "operationId": "totp_setup_api_v1_auth_totp_setup_post",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/auth/totp/verify",
+          "summary": "登录第二步：提交两步验证码",
+          "description": "在 `POST /auth/login` 返回 `status=totp_required` 后调用。\n\n请求体（加密后）字段：\n- `challenge_token`：登录第一步返回的中间态令牌\n- `code`：6 位验证码，或恢复码（格式 `XXXX-XXXX`）\n- `requested_ttl_seconds`（可选）：Access Token 有效期\n\n响应体同 `POST /auth/login` 的 `status=ok` 分支。\n连续 3 次验证失败后中间态销毁，需重新登录。",
+          "tag": "认证",
+          "operationId": "totp_verify_api_v1_auth_totp_verify_post",
+          "plain": false,
+          "hasRequestBody": false
+        }
+      ]
+    },
+    {
       "tag": "笔记",
       "count": 7,
       "operations": [
@@ -609,118 +871,6 @@
           "description": "列出指定虚拟磁盘内某路径下的所有子目录，用于笔记目录选择。\n\n请求体（加密后）字段：\n- `token`：JWT 令牌\n- `path`：相对路径（空字符串表示根目录）\n\n响应体（加密后）字段：\n- `dirs`：子目录列表，每项含 `name`、`path`（相对磁盘根的路径）",
           "tag": "虚拟磁盘",
           "operationId": "browse_disk_dirs_api_v1_virtual_disks__disk_id__browse_get",
-          "plain": false,
-          "hasRequestBody": false
-        }
-      ]
-    },
-    {
-      "tag": "用户管理",
-      "count": 5,
-      "operations": [
-        {
-          "method": "GET",
-          "path": "/api/v1/users",
-          "summary": "获取用户列表",
-          "description": "获取系统中所有用户的信息（不含密码哈希）。\n\n请求体（加密后）字段：\n- `token`：管理员 JWT 令牌\n\n响应体（加密后）字段：\n- `users`：用户列表，每项含 `id`、`username`、`role`、`enabled`、`created_at`",
-          "tag": "用户管理",
-          "operationId": "list_users_api_v1_users_get",
-          "plain": false,
-          "hasRequestBody": false
-        },
-        {
-          "method": "POST",
-          "path": "/api/v1/users",
-          "summary": "创建普通用户",
-          "description": "创建一个新的普通用户账号，密码使用 bcrypt 哈希存储。\n\n请求体（加密后）字段：\n- `token`：管理员 JWT 令牌\n- `username`：用户名（系统唯一；含已软删除的历史行，见删除接口说明）\n- `password`：初始密码\n\n响应体（加密后）字段：\n- `id`：新用户的主键 ID\n- `message`：操作结果描述\n\n注：重名（含同名已删除账号）返回 400 与明确文案，不会暴露数据库原始错误。",
-          "tag": "用户管理",
-          "operationId": "create_user_api_v1_users_post",
-          "plain": false,
-          "hasRequestBody": false
-        },
-        {
-          "method": "DELETE",
-          "path": "/api/v1/users/{user_id}",
-          "summary": "删除用户",
-          "description": "软删除指定用户账号（管理员账号不可删除）。\n\n注：`users.username` 是全局唯一约束且不区分是否删除，因此被软删除的\n用户名仍被历史行占用，无法再次创建同名账号 —— 这一点在创建接口会返回\n明确的 400 文案说明（而不是数据库原始错误）。\n\n路径参数：\n- `user_id`：目标用户 ID\n\n请求体（加密后）字段：\n- `token`：管理员 JWT 令牌",
-          "tag": "用户管理",
-          "operationId": "delete_user_api_v1_users__user_id__delete",
-          "plain": false,
-          "hasRequestBody": false
-        },
-        {
-          "method": "PUT",
-          "path": "/api/v1/users/{user_id}/enabled",
-          "summary": "启用或禁用用户",
-          "description": "切换指定用户账号的启用状态（管理员账号不可操作）。\n\n路径参数：\n- `user_id`：目标用户 ID\n\n请求体（加密后）字段：\n- `token`：管理员 JWT 令牌\n- `enabled`：`true` 启用，`false` 禁用",
-          "tag": "用户管理",
-          "operationId": "set_enabled_api_v1_users__user_id__enabled_put",
-          "plain": false,
-          "hasRequestBody": false
-        },
-        {
-          "method": "PUT",
-          "path": "/api/v1/users/{user_id}/password",
-          "summary": "修改用户密码",
-          "description": "重置指定用户的密码，新密码使用 bcrypt 重新哈希存储。\n\n路径参数：\n- `user_id`：目标用户 ID\n\n请求体（加密后）字段：\n- `token`：管理员 JWT 令牌\n- `password`：新密码",
-          "tag": "用户管理",
-          "operationId": "update_password_api_v1_users__user_id__password_put",
-          "plain": false,
-          "hasRequestBody": false
-        }
-      ]
-    },
-    {
-      "tag": "认证",
-      "count": 5,
-      "operations": [
-        {
-          "method": "GET",
-          "path": "/api/v1/auth/admin-exists",
-          "summary": "检查管理员是否已存在",
-          "description": "客户端启动时调用，判断是否需要引导用户完成初始化流程。\n\n**此接口为明文接口，不含敏感信息。**",
-          "tag": "认证",
-          "operationId": "admin_exists_api_v1_auth_admin_exists_get",
-          "plain": true,
-          "hasRequestBody": false
-        },
-        {
-          "method": "POST",
-          "path": "/api/v1/auth/init-admin",
-          "summary": "初始化管理员账号",
-          "description": "系统首次使用时创建管理员账号。若管理员已存在则返回 400。\n\n请求体（加密后）字段：\n- `username`：管理员用户名\n- `password`：管理员密码",
-          "tag": "认证",
-          "operationId": "init_admin_api_v1_auth_init_admin_post",
-          "plain": false,
-          "hasRequestBody": false
-        },
-        {
-          "method": "POST",
-          "path": "/api/v1/auth/key-exchange",
-          "summary": "密钥交换",
-          "description": "客户端与服务端进行 X25519 ECDH 密钥交换，派生 ChaCha20-Poly1305 会话密钥。\n\n- 首次交换：不携带 `X-Session-ID`，`refresh` 传 `false`。\n- 密钥刷新：携带旧 `X-Session-ID`，`refresh` 传 `true`。\n- **此接口为唯一明文接口，请求/响应均不加密。**",
-          "tag": "认证",
-          "operationId": "key_exchange_api_v1_auth_key_exchange_post",
-          "plain": true,
-          "hasRequestBody": true
-        },
-        {
-          "method": "POST",
-          "path": "/api/v1/auth/login",
-          "summary": "用户登录",
-          "description": "使用用户名和密码进行登录，验证通过后返回 JWT 令牌。\n\n请求体（加密后）字段：\n- `username`：用户名\n- `password`：密码\n- `requested_ttl_seconds`（v1.1.2 新增，可选）：客户端请求的 JWT 有效期（秒）。服务端会 clamp 到 [JWT_EXPIRE_MIN_SECONDS, JWT_EXPIRE_MAX_SECONDS] 范围内；缺失或非法值则使用默认值 JWT_EXPIRE_DEFAULT_SECONDS（1 小时）。\n\n响应体（加密后）字段：\n- `token`：JWT 访问令牌\n- `expires_in`：本次签发的实际有效期（秒，clamp 后的真实值）",
-          "tag": "认证",
-          "operationId": "login_api_v1_auth_login_post",
-          "plain": false,
-          "hasRequestBody": false
-        },
-        {
-          "method": "POST",
-          "path": "/api/v1/auth/refresh",
-          "summary": "刷新 JWT 令牌",
-          "description": "使用有效的旧令牌换取新令牌，延长登录有效期。\n\n请求体（加密后）字段：\n- `token`：当前有效的 JWT 令牌\n\n响应体（加密后）字段：\n- `token`：新 JWT 令牌\n- `expires_in`：新令牌有效期（秒）",
-          "tag": "认证",
-          "operationId": "refresh_token_api_v1_auth_refresh_post",
           "plain": false,
           "hasRequestBody": false
         }

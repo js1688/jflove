@@ -1,7 +1,7 @@
 name: jflove_app
 description: "JFLove 移动端 App - 端到端加密的个人数字工作台（文件 / 笔记 / 媒体 / 相册备份）"
 publish_to: 'none'
-version: 1.10.26+1010026
+version: 1.11.0+1011000
 
 environment:
   sdk: ^3.12.2
@@ -36,6 +36,7 @@ dependencies:
   # v1.10.0：远程 SSH/SFTP 客户端
   dartssh2: ^2.15.0
   xterm: ^4.0.0
+  qr_flutter: ^4.1.0
 
 dev_dependencies:
   flutter_test:

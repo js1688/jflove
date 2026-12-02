@@ -27,6 +27,8 @@ const STORAGE_KEYS = {
   localSessionMaxSeconds: 'jflove_session_max_seconds',
   notesDiskId: 'jflove_notes_disk_id',
   notesPath: 'jflove_notes_path',
+  // v1.11.0 认证体系 v2.0：一次性刷新令牌（用于无感续约）
+  refreshToken: 'jflove_refresh_token',
 };
 
 // ── Session Key 管理 ──
@@ -60,18 +62,90 @@ export function isEncrypted(): boolean {
   return _sessionKey !== null && _sessionId !== null;
 }
 
-// ── Token 持久化（localStorage） ──
+// ── Token 持久化（v1.11.0：加密存储 + 内存缓存） ──
+//
+// 设计约束：`getToken()` 有 11 处**同步**调用（http-client、媒体播放器等），
+// 改成 async 会牵动全局并引入竞态。因此采用「内存缓存 + 启动时异步预热」：
+//   - 启动时调用 `hydrateSecretsFromStorage()` 解密一次，结果放内存；
+//   - 之后 `getToken()` / `getRefreshToken()` 同步读内存；
+//   - 写入时同步更新内存 + 异步落盘（密文）。
+// 内存里的明文是必要的：加密只解决「磁盘静态数据」，挡不住进程内存读取。
+
+/** 内存中的 token 缓存（启动时从加密存储解密填充） */
+let _tokenCache: string | null = null;
+/** 内存中的 refresh token 缓存 */
+let _refreshCache: string | null = null;
+/** 是否已完成从存储的预热 */
+let _hydrated = false;
+
+/**
+ * 启动时预热：从加密存储解密 token 与 refresh token 到内存。
+ *
+ * 必须在应用渲染前调用（`main.tsx`），否则首帧 `getToken()` 会是空的。
+ */
+export async function hydrateSecretsFromStorage(): Promise<void> {
+  const { getEncryptedItem } = await import('./local-crypto');
+  if (_hydrated) return;
+  try {
+    const token = await getEncryptedItem<string>(STORAGE_KEYS.token);
+    const refresh = await getEncryptedItem<string>(STORAGE_KEYS.refreshToken);
+    _tokenCache = token ?? null;
+    _refreshCache = refresh ?? null;
+  } catch {
+    _tokenCache = null;
+    _refreshCache = null;
+  }
+  _hydrated = true;
+}
+
+/** 是否已完成预热（供路由守卫判断，避免预热前误判未登录） */
+export function isSecretsHydrated(): boolean {
+  return _hydrated;
+}
 
 export function getToken(): string | null {
-  return localStorage.getItem(STORAGE_KEYS.token);
+  return _tokenCache;
+}
+
+/** 待落盘的写入队列（供 `flushSessionWrites` 等待） */
+let pendingWrites: Promise<void>[] = [];
+
+/**
+ * 记录一次异步加密写入（内部用）。
+ *
+ * 为什么需要队列：`setToken` 是同步 API，但加密落盘是异步的（要取 DEK）。
+ * 若用户在这个窗口内刷新页面，登录态会丢失 —— 所以登录流程末尾应
+ * `await flushSessionWrites()`，确保跳转前数据已落盘。
+ */
+function trackWrite(job: Promise<void>): void {
+  pendingWrites.push(job);
+  void job.finally(() => {
+    pendingWrites = pendingWrites.filter((p) => p !== job);
+  });
+}
+
+/**
+ * 等待所有待落盘的会话写入完成。
+ *
+ * 登录成功、令牌续约后调用，确保「跳转/继续操作」前本地已持久化。
+ */
+export async function flushSessionWrites(): Promise<void> {
+  while (pendingWrites.length > 0) {
+    await Promise.allSettled(pendingWrites.slice());
+  }
 }
 
 export function setToken(token: string | null): void {
-  if (token) {
-    localStorage.setItem(STORAGE_KEYS.token, token);
-  } else {
-    localStorage.removeItem(STORAGE_KEYS.token);
-  }
+  _tokenCache = token;
+  // 同步更新内存（立即生效），异步加密落盘（可被 flushSessionWrites 等待）
+  trackWrite((async () => {
+    const { setEncryptedItem, removeEncryptedItem } = await import('./local-crypto');
+    if (token) {
+      await setEncryptedItem(STORAGE_KEYS.token, token);
+    } else {
+      removeEncryptedItem(STORAGE_KEYS.token);
+    }
+  })());
 }
 
 // ── 服务器地址 ──
@@ -120,6 +194,28 @@ export function setTokenExpiresAt(expiresAt: number | null): void {
   }
 }
 
+// ── Refresh Token 持久化（v1.11.0 认证体系 v2.0） ──
+//
+// 说明：refresh token 是**一次性**的，每次续约都会轮换。
+// 它必须持久化（否则页面刷新后无法无感续约），存储位置与 token 一致（localStorage）。
+// 安全边界：refresh token 只能通过加密通道换取新令牌，无法单独用于访问业务接口。
+
+export function getRefreshToken(): string | null {
+  return _refreshCache;
+}
+
+export function setRefreshToken(token: string | null): void {
+  _refreshCache = token;
+  trackWrite((async () => {
+    const { setEncryptedItem, removeEncryptedItem } = await import('./local-crypto');
+    if (token) {
+      await setEncryptedItem(STORAGE_KEYS.refreshToken, token);
+    } else {
+      removeEncryptedItem(STORAGE_KEYS.refreshToken);
+    }
+  })());
+}
+
 // ── 登录有效期偏好 ──
 
 export function getLocalSessionMaxSeconds(): number {
@@ -163,6 +259,9 @@ export function clearSession(): void {
   _sessionKey = null;
   _sessionId = null;
   _keyExchangeTime = null;
+  // v1.11.0：清掉内存中的凭据缓存
+  _tokenCache = null;
+  _refreshCache = null;
 
   Object.values(STORAGE_KEYS).forEach((key) => {
     // 保留服务器地址历史和登录有效期偏好（用户偏好，不随登出清除）

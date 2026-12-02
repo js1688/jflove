@@ -22,6 +22,48 @@ export interface AuthResult {
   username: string;
   role: 'admin' | 'user';
   expires_in: number;
+  /** v1.11.0：一次性刷新令牌，用于无感续约（必须持久化） */
+  refresh_token?: string;
+}
+
+/**
+ * 登录第一步的响应（认证体系 v2.0，v1.11.0 两步登录状态机）。
+ *
+ * `status` 三种取值：
+ *   - `ok`：直接拿到令牌（未启用两步验证）
+ *   - `totp_required`：需调用 `POST /auth/totp/verify` 提交验证码
+ *   - `totp_setup_required`：需先调用 `POST /auth/totp/setup` 完成配置
+ */
+export interface LoginStepResult {
+  status: 'ok' | 'totp_required' | 'totp_setup_required';
+  /** status=ok 时存在 */
+  token?: string;
+  refresh_token?: string;
+  role?: 'admin' | 'user';
+  username?: string;
+  user_id?: number;
+  expires_in?: number;
+  /** status≠ok 时的中间态令牌 */
+  challenge_token?: string;
+  /** status=totp_setup_required 时的 Base32 密钥（手动输入用） */
+  secret_base32?: string;
+  /** status=totp_setup_required 时的 otpauth:// URI（二维码用） */
+  provisioning_uri?: string;
+  /** 中间态有效期（秒） */
+  expires_in_challenge?: number;
+  message?: string;
+}
+
+/** TOTP 配置完成后的响应（含一次性恢复码） */
+export interface TotpSetupResult extends AuthResult {
+  recovery_codes?: string[];
+}
+
+/** 两步验证状态 */
+export interface TotpStatus {
+  enabled: boolean;
+  required: boolean;
+  confirmed_at: string | null;
 }
 
 export interface KeyExchangeRequest {

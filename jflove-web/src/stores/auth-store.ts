@@ -15,6 +15,7 @@ import {
   clearSession,
 } from '../utils/session';
 import { authService } from '../services/auth-service';
+import type { AuthResult, LoginStepResult } from '../types/models';
 import { serverHistoryService, normalizeServerUrl } from '../services/server-history-service';
 
 interface AuthState {
@@ -35,7 +36,30 @@ interface AuthState {
   keyExchange: (serverUrl: string) => Promise<void>;
 
   // 登录流程
-  login: (username: string, password: string, localMaxSeconds?: number) => Promise<void>;
+  /**
+   * 登录第一步。
+   *
+   * 返回 `LoginStepResult`：
+   *   - `status='ok'` → 已完成，store 已置为已登录
+   *   - 其他 → 需要页面继续走 TOTP 流程（store 此时仍未登录）
+   */
+  login: (username: string, password: string, localMaxSeconds?: number) => Promise<LoginStepResult>;
+
+  /** 登录第二步：提交 TOTP 验证码 */
+  verifyTotp: (challengeToken: string, code: string) => Promise<void>;
+
+  /**
+   * 登录第二步（另一分支）：完成 TOTP 首次配置。
+   *
+   * 返回恢复码 + 待应用的登录结果；**不切换登录态**（需用户先保存恢复码）。
+   */
+  confirmTotpSetup: (
+    challengeToken: string,
+    code: string,
+  ) => Promise<{ recoveryCodes: string[]; auth: AuthResult }>;
+
+  /** 用户在「我已保存恢复码」后调用：应用登录结果并进入系统 */
+  applyAuthResult: (result: AuthResult) => Promise<void>;
 
   // 登出
   logout: () => Promise<void>;
@@ -89,6 +113,61 @@ export const useAuthStore = create<AuthState>((set) => ({
   login: async (username, password, localMaxSeconds) => {
     const result = await authService.login(username, password, localMaxSeconds);
 
+    // 认证体系 v2.0：可能是两步登录的中间态，此时**不能**置为已登录
+    const step = result as LoginStepResult;
+    if (step.status && step.status !== 'ok') {
+      return step;
+    }
+
+    const auth = result as AuthResult;
+    set({
+      isLoggedIn: true,
+      token: auth.token,
+      userId: auth.user_id,
+      username: auth.username,
+      role: auth.role,
+      isAdmin: auth.role === 'admin',
+      isEncrypted: isEncrypted(),
+    });
+    return { status: 'ok' } as LoginStepResult;
+  },
+
+  verifyTotp: async (challengeToken, code) => {
+    const result = await authService.verifyTotp(challengeToken, code);
+    set({
+      isLoggedIn: true,
+      token: result.token,
+      userId: result.user_id,
+      username: result.username,
+      role: result.role,
+      isAdmin: result.role === 'admin',
+      isEncrypted: isEncrypted(),
+    });
+  },
+
+  confirmTotpSetup: async (challengeToken, code) => {
+    // ⚠ 这里**不置登录态**：恢复码只返回这一次，必须先让用户看到并保存。
+    // 历史坑：原先在此直接 set({isLoggedIn:true})，而页面负责展示恢复码；
+    // React 会在同一批处理里先用「已登录」触发路由跳转的 effect，
+    // 恢复码界面还没来得及渲染就被换掉了（实测恢复码永远看不到 → 忘记 TOTP 即锁死）。
+    const result = await authService.confirmTotpSetup(challengeToken, code);
+    return {
+      recoveryCodes: result.recovery_codes ?? [],
+      auth: {
+        token: result.token,
+        user_id: result.user_id,
+        username: result.username,
+        role: result.role,
+        expires_in: result.expires_in,
+        refresh_token: result.refresh_token,
+      } as AuthResult,
+    };
+  },
+
+  /** 把一次登录结果应用为已登录状态（供 TOTP 配置确认后使用） */
+  applyAuthResult: async (result) => {
+    // await：确保凭据已加密落盘，再让调用方跳转
+    await authService.persistAuth(result);
     set({
       isLoggedIn: true,
       token: result.token,

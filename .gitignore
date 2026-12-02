@@ -47,6 +47,12 @@ jflove-db/jflove-dev.db
 # 生产库对齐备份（check_db_schema.py --align 生成，不入库）
 jflove-db/jflove-prod.db.bak*
 
+# 服务端密钥（**绝不能提交**，v1.11.0 认证体系 v2.0 引入）
+#   jwt-signing-key.pem —— JWT 签名密钥（泄漏 = 任何人可伪造任意用户令牌）
+#   master-key.pem      —— 主密钥（泄漏 = 可解开库里的 TOTP secret 与客户端 DEK）
+# 这两份文件由服务端首次启动自动生成（权限 600），需在部署侧挂载 volume 并单独备份。
+jflove-db/*.pem
+
 # 运行时日志（可能含本地路径、用户名等个人隐私）
 logs/
 

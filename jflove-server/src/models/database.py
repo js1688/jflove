@@ -251,6 +251,29 @@ CREATE TABLE IF NOT EXISTS ssh_connections (
 """
 
 
+# ── 认证体系 v2.0（v1.11.0）：Refresh Token 表 ──────────────────
+# 设计要点：
+#   - **只存 SHA256 哈希**，不存明文令牌。数据库泄漏 ≠ 令牌泄漏。
+#   - 一次性使用：`used_at` 非空即视为已消费；再次出现说明令牌被盗重放，
+#     调用方应吊销该用户全部 refresh token（标准 OAuth2 安全特性）。
+#   - 软删除遵循 AGENTS.md §5.2；`revoked_at` 是业务语义（主动吊销），
+#     与 `deleted_at` 区分 —— 前者表示"安全事件吊销"，后者表示"行删除"。
+_CREATE_REFRESH_TOKENS = """
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL,
+    token_hash  TEXT    NOT NULL,
+    session_id  TEXT    NOT NULL DEFAULT '',
+    expires_at  TEXT    NOT NULL,
+    used_at     TEXT,
+    revoked_at  TEXT,
+    created_at  TEXT    NOT NULL,
+    updated_at  TEXT    NOT NULL,
+    deleted_at  TEXT
+)
+"""
+
+
 _INDEXES = [
     # username 用**普通索引**（v1.5.0 反馈修复：原来是 `UNIQUE` 列约束）。
     # 原因：软删除（AGENTS.md §5.2 要求 deleted_at）会让历史行永久占用用户名，
@@ -290,6 +313,11 @@ _INDEXES = [
     " ON ssh_connections(ssh_group_id)",
     "CREATE INDEX IF NOT EXISTS ssh_connections_jump_idx"
     " ON ssh_connections(jump_connection_id)",
+    # v1.11.0：refresh token 查询/吊销（按账号查活跃令牌、按哈希查单条）
+    "CREATE INDEX IF NOT EXISTS refresh_tokens_user_id_idx"
+    " ON refresh_tokens(user_id)",
+    "CREATE INDEX IF NOT EXISTS refresh_tokens_token_hash_idx"
+    " ON refresh_tokens(token_hash)",
 ]
 
 
@@ -321,6 +349,23 @@ LEGACY_TABLES = frozenset({"notes_permissions", "sync_configs"})
 _USERS_ALTERED_COLUMNS = (
     "notes_disk_id INTEGER",
     "notes_path TEXT NOT NULL DEFAULT ''",
+    # ── 认证体系 v2.0（v1.11.0）──
+    # token_version：无状态 JWT 的吊销手段。改密码 / 踢人 / 禁用时 +1，
+    # 旧令牌的 `ver` 声明与之不匹配即视为已吊销（见 jwt_utils）。
+    "token_version INTEGER NOT NULL DEFAULT 0",
+    # TOTP 双因素认证。`totp_secret` 存的是**AES-256-GCM 包裹后**的密文
+    # （见 keyring_crypto.seal_secret），绝不能明文落库。
+    "totp_secret TEXT",
+    "totp_enabled INTEGER NOT NULL DEFAULT 0",
+    "totp_required INTEGER NOT NULL DEFAULT 0",
+    "totp_confirmed_at TEXT",
+    # 恢复码：存 SHA256 哈希（JSON 数组），明文只在生成时展示一次。
+    "totp_recovery_hashes TEXT",
+    # 认证体系 v2.0：客户端本地配置加密用的 DEK（**已用主密钥包裹**）。
+    # 客户端首次登录时生成 DEK 上传，服务端用 MK 包裹后存这里；
+    # 之后每次启动向服务端要回（经 ECDH 加密通道），用于解密本地配置文件。
+    # 空值表示该用户尚未初始化 DEK（老账号首次登录时补建）。
+    "wrapped_dek TEXT",
 )
 
 
@@ -349,6 +394,8 @@ def expected_schema() -> dict[str, str]:
         "offline_download_settings": _CREATE_OFFLINE_SETTINGS,
         "ssh_groups": _CREATE_SSH_GROUPS,
         "ssh_connections": _CREATE_SSH_CONNECTIONS,
+        # v1.11.0 认证体系 v2.0
+        "refresh_tokens": _CREATE_REFRESH_TOKENS,
     }
 
 
@@ -409,6 +456,15 @@ def _strip_sql_comments(sql: str) -> str:
 #: 新表列定义（与上方 `_CREATE_USERS` 保持一致，去掉 UNIQUE）。
 #: 供 `_rebuild_users_table` 兜底路径使用 —— 必须是普通常量，
 #: 早先写成 `async def` 被同步调用，返回了未 await 的协程，兜底路径直接失效。
+#: 重建 users 表时的**完整**列定义。
+#:
+#: ⚠⚠ 必须与 `expected_schema()["users"]` 保持一致（17 列）⚠⚠
+#: 历史缺陷：这里曾只写 10 个旧列，而 `_rebuild_users_table` 是「建新表 → 拷这 10 列
+#: → 换名」。当 `init_db()` 先 ALTER 补齐 7 个认证列、随后因 `users.username`
+#: 仍带 UNIQUE 而触发重建时，重建会把刚加的 `token_version` / `totp_*` /
+#: `wrapped_dek` **全部删掉**，导致 `bump_token_version` 报
+#: `no such column: token_version`，而「再重启一次又好了」——极难排查。
+#: 新增列时**必须同步本常量**，否则重建路径会把新列吃掉。
 _USERS_COLUMNS_SQL = (
     "id INTEGER PRIMARY KEY AUTOINCREMENT, "
     "username TEXT NOT NULL, "
@@ -419,7 +475,14 @@ _USERS_COLUMNS_SQL = (
     "updated_at TEXT NOT NULL, "
     "deleted_at TEXT, "
     "notes_disk_id INTEGER, "
-    "notes_path TEXT NOT NULL DEFAULT ''"
+    "notes_path TEXT NOT NULL DEFAULT '', "
+    "token_version INTEGER NOT NULL DEFAULT 0, "
+    "totp_secret TEXT, "
+    "totp_enabled INTEGER NOT NULL DEFAULT 0, "
+    "totp_required INTEGER NOT NULL DEFAULT 0, "
+    "totp_confirmed_at TEXT, "
+    "totp_recovery_hashes TEXT, "
+    "wrapped_dek TEXT"
 )
 
 
@@ -435,12 +498,22 @@ async def _rebuild_users_table(db: aiosqlite.Connection, columns_sql: str) -> No
         await db.execute("BEGIN")
         await db.execute("DROP INDEX IF EXISTS users_username_idx")
         await db.execute(f"CREATE TABLE users_new ({columns_sql})")
-        # 显式列名拷贝：避免新老列顺序不一致
+        # ── 动态列拷贝（避免旧缺陷）──
+        # 老库可能还没有 token_version / totp_* / wrapped_dek；
+        # 新库则全部都有。硬编码列表会在「老库」因未知列报错、
+        # 在「新库」把认证列丢掉（S-5 缺陷根因）。
+        # 改为读两边实际列，只拷交集，缺失的新列由 DEFAULT 填充。：老库可能还没有 token_version / totp_* / wrapped_dek。
+        # 硬编码列表会在「老库」上因未知列报错，在「新库」上又把认证列丢掉
+        # （后者是 S-5 缺陷的根因）。改为读取当前表实际列，只拷两边都有的列，
+        # 缺失的新列由 DDL 的 DEFAULT 填充 —— 既兼容老库，也不丢新数据。
+        async with db.execute("PRAGMA table_info(users)") as _cur:
+            _old_cols = [r[1] async for r in _cur]
+        async with db.execute("PRAGMA table_info(users_new)") as _cur:
+            _new_cols = {r[1] async for r in _cur}
+        _copy = [c for c in _old_cols if c in _new_cols]
+        _cols_sql = ", ".join(_copy)
         await db.execute(
-            "INSERT INTO users_new (id, username, password_hash, role, enabled,"
-            " created_at, updated_at, deleted_at, notes_disk_id, notes_path)"
-            " SELECT id, username, password_hash, role, enabled,"
-            " created_at, updated_at, deleted_at, notes_disk_id, notes_path FROM users"
+            f"INSERT INTO users_new ({_cols_sql}) SELECT {_cols_sql} FROM users"
         )
         await db.execute("DROP TABLE users")
         await db.execute("ALTER TABLE users_new RENAME TO users")
@@ -589,6 +662,8 @@ async def init_db() -> None:
         # v1.10.0：远程 SSH/SFTP 连接配置（服务端只存档，不建连接）
         await db.execute(_CREATE_SSH_GROUPS)
         await db.execute(_CREATE_SSH_CONNECTIONS)
+        # v1.11.0 认证体系 v2.0：Refresh Token 表
+        await db.execute(_CREATE_REFRESH_TOKENS)
 
         # ── 运行时迁移：v1.10.2 为 ssh_connections 补 mode 列 ──
         async with db.execute("PRAGMA table_info(ssh_connections)") as cur:
@@ -605,6 +680,29 @@ async def init_db() -> None:
             await db.execute("ALTER TABLE users ADD COLUMN notes_disk_id INTEGER")
         if "notes_path" not in columns:
             await db.execute("ALTER TABLE users ADD COLUMN notes_path TEXT NOT NULL DEFAULT ''")
+        # v1.11.0 认证体系 v2.0：token 吊销版本号 + TOTP 相关字段
+        if "token_version" not in columns:
+            await db.execute(
+                "ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"
+            )
+        if "totp_secret" not in columns:
+            await db.execute("ALTER TABLE users ADD COLUMN totp_secret TEXT")
+        if "totp_enabled" not in columns:
+            await db.execute(
+                "ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0"
+            )
+        if "totp_required" not in columns:
+            await db.execute(
+                "ALTER TABLE users ADD COLUMN totp_required INTEGER NOT NULL DEFAULT 0"
+            )
+        if "totp_confirmed_at" not in columns:
+            await db.execute("ALTER TABLE users ADD COLUMN totp_confirmed_at TEXT")
+        if "totp_recovery_hashes" not in columns:
+            await db.execute(
+                "ALTER TABLE users ADD COLUMN totp_recovery_hashes TEXT"
+            )
+        if "wrapped_dek" not in columns:
+            await db.execute("ALTER TABLE users ADD COLUMN wrapped_dek TEXT")
 
         # ── 运行时迁移：去掉 users.username 的 UNIQUE 列约束（v1.5.0）──
         # 必须在建索引之前执行：老库的列约束仍在时，

@@ -246,7 +246,21 @@ class HttpClient:
         :returns: {"nonce": "...", "ciphertext": "..."}
         """
         payload = dict(data or {})
-        # 自动注入 JWT 令牌
+
+        # ── 主动续约（认证体系 v2.0，v1.11.0）──
+        # 在令牌**即将过期**时先换新，避免「请求失败 → 401 → 重发」。
+        # 对上传分片/下载流尤其重要：401 重试会打断传输或造成重复写入。
+        # 延迟导入避免循环依赖（token_manager → auth_service → http_client）。
+        try:
+            from src.utils import token_manager
+
+            token_manager.ensure_valid()
+        except Exception:  # noqa: BLE001
+            # 续约失败不应阻断本次请求：让请求带旧令牌发出，
+            # 由 401 处理链决定是否需要重新登录。
+            pass
+
+        # 自动注入 JWT 令牌（必须是续约**之后**的最新值）
         if session_manager.token and "token" not in payload:
             payload["token"] = session_manager.token
         return encrypt(session_manager.session_key, payload)

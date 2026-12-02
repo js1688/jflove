@@ -43,15 +43,12 @@ description: "官网工程师，维护 JFLove 官方宣传站 / 文档站 / 下�
 
 ```bash
 # 1. 先跑抽取（不改页面）
-python website/scripts/extract_sources.py     # 特性 + 路由
+python website/scripts/extract_sources.py     # 特性 + 路由 + meta 版本快照
 python website/scripts/gen_api_docs.py        # 接口（OpenAPI）
+python website/scripts/gen_releases.py        # 下载产物（Release 资产需已就绪）
 
-# 2. 再跑门禁，红了修数据源，不要直接改页面
-python scripts/check_website_sync.py
-python scripts/check_ui_facts.py
-
-# 3. 全绿后按需改页面内容
-#    下载产物体积 / 操作指引文字 / 更新日志 / 截图
+# 2. 再跑门禁（见下文「门禁四条」），红了修数据源，不要直接改页面
+# 3. 全绿后按需改页面内容：下载体积 / 指引文字 / 更新日志 / 截图
 ```
 
 | 项目变了什么 | 官网要跟着改什么 |
@@ -67,9 +64,8 @@ python scripts/check_ui_facts.py
 
 > **旧版本客户端的截图绝不允许作为操作指引发布。**
 
-截图**没有自证版本的能力** —— 一张 v1.10.17 的界面和 v1.10.21 长得几乎一样。
-实测踩过：本地 `app-release.apk` 是 v1.10.17，装上去截的图"看起来完全正确"，
-但版本是过时的。
+截图**没有自证版本的能力** —— 旧版界面与新版几乎一样，"看起来正确"不等于版本正确
+（实测踩过：装错 APK 版本截图仍"完全正确"）。
 
 **机制**：`website/scripts/stamp_screenshots.py` 为每张图登记 `version` + `sha256`
 → `content/screenshots.json`；每端须有**版本锚点图**（`settings`，图上直接显示版本号）。
@@ -168,11 +164,7 @@ read 文档记录/版本发布记录/<最新版本>.md   # 本版用户可见变
   其它任何 workflow
 ```
 
-**收尾必须自证**：
-
-```bash
-git status --porcelain   # 白名单外出现任何改动 → 立即清理并向用户报告
-```
+**收尾必须自证**：`git status --porcelain` —— 白名单外出现任何改动 → 立即清理并向用户报告。
 
 ## 数据来源（唯一真相，禁止手抄）
 
@@ -280,7 +272,7 @@ python website/scripts/gen_api_docs.py      # 接口文档（从 app.openapi() �
 - 解析失败 ⇒ **修抽取口径，不得绕过**（说明项目结构变了，例如新增了无法识别的路由写法）。
 - 抽取器内置兜底：`装饰器声明数 != 解析出的路由数` 直接报错，防静默漏条。
 
-### 3. 门禁三道，全绿才继续
+### 3. 门禁四条，全绿才继续
 
 ```bash
 python scripts/check_website_sync.py               # ①~⑥（含 ②b）内容一致性（退出码 0）
@@ -289,9 +281,8 @@ python scripts/check_skills.py                     # 技能形态 + 体积（退
 python scripts/check_ui_facts.py                   # ⑧ 事实清单可溯源（退出码 0）
 ```
 
-> 主门禁现为 **14 条**（①~⑬，含 ②b）。其中三条是本轮新增、容易忘的：
-> ⑨ Logo 必须与产品逐字节一致｜⑩ OpenAPI 必须新鲜且与正则抽取交叉一致｜
-> ⑪ 设计稿不得出现渐变/大圆角/外链/字母方块 Logo。
+> 主门禁 **14 条**（①~⑬ 含 ②b）。易忘三条：⑨ Logo 逐字节一致｜
+> ⑩ OpenAPI 与正则抽取交叉一致｜⑪ 设计稿无渐变/大圆角/外链/字母方块 Logo。
 
 **改了版本号时，两步都要做**（否则 ②b 会红）：
 
@@ -308,6 +299,12 @@ python website/scripts/extract_sources.py          # meta.json 的版本快照�
 - 视觉改动必须遵守 `website/docs/design-spec.md`（Step 2 确认后建立）里的审美判据。
 
 ### 5. 本地实机验证（不可省略）
+
+一键入口（优先，退出码即判据）：`bash website/scripts/verify-site.sh`
+—— 串起构建 + 静态服务 + 11 路由 200 + `/install` 重定向 + 下载链接 + 面包屑 + 双视口截图（8 项）。
+**报红先看它指出哪一项**，不要只跑下面手工命令就宣布通过。
+
+手工分步（需逐项观察时）：
 
 ```bash
 cd website && npm ci && npm run lint && npm run test && npm run build

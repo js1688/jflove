@@ -10,7 +10,10 @@
  */
 
 import { create } from 'zustand';
-import { authService, type SessionView } from '../services/auth-service';
+import {
+  authService, isLoginStep,
+  type LoginStep, type SessionView,
+} from '../services/auth-service';
 import { loadServerHistory, serverHistoryService } from '../services/server-history-service';
 import {
   effectiveExpireAt,
@@ -40,7 +43,34 @@ interface AuthState {
   keyExchange: (serverUrl: string) => Promise<void>;
 
   // 登录 / 登出
-  login: (username: string, password: string, localMaxSeconds?: number) => Promise<void>;
+  /**
+   * 登录第一步。
+   *
+   * 返回两步验证中间态时，store **不**置为已登录，由页面继续引导。
+   */
+  login: (
+    username: string,
+    password: string,
+    localMaxSeconds?: number,
+  ) => Promise<LoginStep | null>;
+
+  /** 登录第二步：提交 TOTP 验证码 */
+  totpVerify: (challengeToken: string, code: string) => Promise<void>;
+
+  /** 登录第二步（另一分支）：完成 TOTP 配置，返回一次性恢复码 */
+  /**
+   * 登录第二步（另一分支）：完成 TOTP 首次配置。
+   *
+   * 返回恢复码与会话快照，但**不立即切换登录态** ——
+   * 恢复码只此一次，必须先让用户看到并保存（否则忘记 TOTP 即永久锁死）。
+   * 用户确认后由页面调用 `applySession(view)` 进入系统。
+   */
+  totpSetup: (
+    challengeToken: string, code: string,
+  ) => Promise<{ recoveryCodes: string[]; view: SessionView }>;
+
+  /** 应用一次会话快照为已登录状态（供 TOTP 配置确认后使用） */
+  applySession: (view: SessionView) => void;
   logout: () => Promise<void>;
 
   // 检查会话是否过期
@@ -121,7 +151,30 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   login: async (username, password, localMaxSeconds) => {
     // 登录由 Python 服务层完成（它会写 session_manager + session.json），
     // 返回值本身就是会话快照，不需要再问一次 session()
-    const view = await authService.login(username, password, localMaxSeconds);
+    const result = await authService.login(username, password, localMaxSeconds);
+
+    // v1.11.0 认证体系 v2.0：两步验证中间态 —— **不是**错误，也不是已登录
+    if (isLoginStep(result)) {
+      return result;
+    }
+    set(applySessionView(result));
+    return null;
+  },
+
+  totpVerify: async (challengeToken, code) => {
+    const view = await authService.totpVerify(challengeToken, code);
+    set(applySessionView(view));
+  },
+
+  totpSetup: async (challengeToken, code) => {
+    const view = await authService.totpSetup(challengeToken, code);
+    // ⚠ 不在此 set 登录态：恢复码必须先展示。
+    // 历史坑：原实现在此直接置登录，页面 effect 立刻跳走，
+    // 恢复码永远看不到（实测桌面端/Web 端同病）。
+    return { recoveryCodes: view.recovery_codes ?? [], view };
+  },
+
+  applySession: (view) => {
     set(applySessionView(view));
   },
 

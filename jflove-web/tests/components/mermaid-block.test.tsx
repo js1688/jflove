@@ -10,7 +10,9 @@
  *   - AC-10：缩放被限制在 50%–400%；
  *   - AC-8 安全：插入画布的 SVG 必须经过清洗（script/事件属性/危险协议被移除）。
  */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act, cleanup, fireEvent, render, screen, waitFor,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const renderMermaidMock = vi.hoisted(() => vi.fn());
@@ -75,7 +77,15 @@ describe('MermaidBlock', () => {
   });
 
   afterEach(() => {
+    // ⚠ 必须显式 cleanup 再清 observer 引用：
+    // `triggerIntersect` 是**模块级单例**，只保存"最后一个构造的 observer"的回调。
+    // 上一个用例的组件若在本用例 beforeEach 之后才完成卸载/重挂，
+    // 会把 triggerIntersect 覆盖成**旧实例**的回调，导致本用例
+    // `enterViewport()` 触发到上个组件上 —— 表现为 SVG 没插入的间歇性失败
+    // （实测本文件曾在全量跑时随机失败、单跑必过）。
+    cleanup();
     vi.unstubAllGlobals();
+    triggerIntersect = null;
     document.documentElement.classList.remove('dark');
   });
 

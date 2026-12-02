@@ -53,6 +53,12 @@ class Session:
     token: str | None = None
     role: str | None = None
     user_id: int | None = None
+    #: v1.11.0：refresh token（用于续约相关用例）
+    refresh_token: str | None = None
+    #: v1.11.0：该用户的 TOTP 密钥（登录辅助函数自动记录）
+    totp_secret: str | None = None
+    #: v1.11.0：TOTP 首次配置时下发的恢复码
+    recovery_codes: list | None = None
 
 
 # ── 业务级辅助函数 ────────────────────────────
@@ -106,14 +112,55 @@ def decrypt_response(session: Session, resp) -> dict | list:
 
 
 def login(client: TestClient, session: Session, username: str, password: str) -> None:
-    """加密登录 + 把 token 写回 session"""
+    """
+    加密登录 + 把 token 写回 session。
+
+    v1.11.0 起登录是**两步状态机**：管理员恒强制 TOTP，普通用户可能被管理员强制。
+    本辅助函数会自动走完 TOTP 流程，让既有用例无需逐个改造：
+      1. `status=ok`            → 直接拿 token
+      2. `status=totp_required` → 用测试密钥生成验证码后提交
+      3. `status=totp_setup_required` → 自动完成配置（并记录恢复码）
+
+    TOTP 密钥会被记录到 `session.totp_secret`，供需要主动验证的用例复用。
+    """
+    from src.utils import totp as _totp
+
     resp = encrypted_request(
         client, session, "POST", "/api/v1/auth/login",
         {"username": username, "password": password},
     )
     assert resp.status_code == 200, resp.text
     data = decrypt_response(session, resp)
+
+    status = data.get("status", "ok")
+
+    if status == "totp_required":
+        # 需要已有密钥 —— 测试环境里由首次 setup 阶段记录
+        secret = getattr(session, "totp_secret", None)
+        assert secret, f"用户 {username} 要求 TOTP，但测试未记录密钥"
+        code = _totp.generate_code(secret)
+        resp = encrypted_request(
+            client, session, "POST", "/api/v1/auth/totp/verify",
+            {"challenge_token": data["challenge_token"], "code": code},
+        )
+        assert resp.status_code == 200, resp.text
+        data = decrypt_response(session, resp)
+
+    elif status == "totp_setup_required":
+        secret = data["secret_base32"]
+        session.totp_secret = secret
+        code = _totp.generate_code(secret)
+        resp = encrypted_request(
+            client, session, "POST", "/api/v1/auth/totp/setup",
+            {"challenge_token": data["challenge_token"], "code": code},
+        )
+        assert resp.status_code == 200, resp.text
+        data = decrypt_response(session, resp)
+        session.recovery_codes = data.get("recovery_codes", [])
+
+    assert data.get("status", "ok") == "ok", f"登录未完成: {data}"
     session.token = data["token"]
+    session.refresh_token = data.get("refresh_token")
     session.username = data.get("username", username)
     session.role = data.get("role")
     session.user_id = data.get("user_id")
@@ -123,6 +170,26 @@ def login(client: TestClient, session: Session, username: str, password: str) ->
 #: `env` fixture **不会**给它授予任何磁盘权限，因此它对任何磁盘的操作都应得到 403。
 NO_PERM_USERNAME = "stream_noperm"
 NO_PERM_PASSWORD = "NoPer@mPass1"
+
+
+# ── 测试隔离：限流状态按用例重置 ──────────────────
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter():
+    """
+    每个测试函数开始前清空限流计数。
+
+    原因：`key-exchange` 与 `login` 都有单 IP 限流（防爆破 / 防内存耗尽），
+    而全部用例共用同一个 `TestClient`（IP 恒为 `testclient`），
+    累计失败次数与交换次数会跨用例累积，导致与限流无关的用例莫名 429。
+
+    **只在测试进程内生效**，不影响生产限流逻辑；
+    限流本身的正确性由 `test_auth_v2_security.py` 专门验证。
+    """
+    from src.utils import rate_limiter as _rl
+    _rl.reset_for_tests()
+    yield
+    _rl.reset_for_tests()
 
 
 # ── module 级 fixture ────────────────────────────
@@ -159,12 +226,12 @@ def env(client: TestClient, disk_root: Path) -> dict[str, Any]:
     if not resp.json().get("exists", False):
         resp = encrypted_request(
             client, admin, "POST", "/api/v1/auth/init-admin",
-            {"username": "test_admin", "password": "Admin@TestPass1"},
+            {"username": "test_admin", "password": "Str0ngAdmin@1"},
         )
         assert resp.status_code == 200, resp.text
 
     # 3. admin 登录拿 token
-    login(client, admin, "test_admin", "Admin@TestPass1")
+    login(client, admin, "test_admin", "Str0ngAdmin@1")
 
     # 4. 创建虚拟磁盘
     resp = encrypted_request(
@@ -177,14 +244,14 @@ def env(client: TestClient, disk_root: Path) -> dict[str, Any]:
     # 5. 创建普通用户 alice / bob
     resp = encrypted_request(
         client, admin, "POST", "/api/v1/users",
-        {"username": "alice", "password": "Alice@TestPass1"},
+        {"username": "alice", "password": "Str0ngAlice@1"},
     )
     assert resp.status_code == 200, resp.text
     alice_id = decrypt_response(admin, resp)["id"]
 
     resp = encrypted_request(
         client, admin, "POST", "/api/v1/users",
-        {"username": "bob", "password": "Bob@TestPass1"},
+        {"username": "bob", "password": "Str0ngBob@1"},
     )
     assert resp.status_code == 200, resp.text
     bob_id = decrypt_response(admin, resp)["id"]
@@ -200,9 +267,9 @@ def env(client: TestClient, disk_root: Path) -> dict[str, Any]:
 
     # 7. alice / bob 各自登录
     alice = do_key_exchange(client)
-    login(client, alice, "alice", "Alice@TestPass1")
+    login(client, alice, "alice", "Str0ngAlice@1")
     bob = do_key_exchange(client)
-    login(client, bob, "bob", "Bob@TestPass1")
+    login(client, bob, "bob", "Str0ngBob@1")
 
     # 8. 给 alice / bob 在磁盘内各建一个独立笔记子目录并配置
     (disk_root / "alice_notes").mkdir(exist_ok=True)

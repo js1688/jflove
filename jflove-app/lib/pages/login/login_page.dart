@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../config/design_tokens.dart';
+import '../../models/user.dart' show LoginStep;
+import 'package:qr_flutter/qr_flutter.dart';
 import '../../providers/session_provider.dart';
 import '../../services/server_history_service.dart';
 import '../../widgets/app_card.dart';
@@ -30,6 +32,20 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   int _selectedTtl = 2592000; // 默认 30 天（与桌面端一致）
   bool _isLoading = false;
   String? _errorMsg;
+
+  // ── 两步验证（v1.11.0 认证体系 v2.0）──
+  /// 当前登录步骤：`credentials` 凭据 / `totp-verify` 验证码 / `totp-setup` 首次配置
+  String _loginStep = 'credentials';
+  /// 中间态令牌（第一/二步之间传递）
+  String _challengeToken = '';
+  /// 首次配置时的 Base32 密钥（手动输入用）
+  String _totpSecret = '';
+  /// 首次配置时的 otpauth:// URI（生成二维码）
+  String _totpUri = '';
+  /// 用户输入的验证码
+  final TextEditingController _totpController = TextEditingController();
+  /// 配置成功后的一次性恢复码（只展示这一次）
+  List<String> _recoveryCodes = const [];
   List<String> _serverHistory = [];
 
   static const _ttlOptions = {'1 天': 86400, '7 天': 604800, '30 天': 2592000};
@@ -179,36 +195,170 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         ),
                         SizedBox(height: t.s3),
 
-                        // 密码
-                        TextField(
-                          controller: _passwordController,
-                          obscureText: true,
-                          decoration: const InputDecoration(
-                            labelText: '密码',
-                            prefixIcon: Icon(Icons.lock_outline),
+                        // ── 步骤分支（v1.11.0 认证体系 v2.0）──
+                        if (_loginStep == 'credentials') ...[
+                          // 密码
+                          TextField(
+                            controller: _passwordController,
+                            obscureText: true,
+                            decoration: const InputDecoration(
+                              labelText: '密码',
+                              prefixIcon: Icon(Icons.lock_outline),
+                            ),
                           ),
-                        ),
-                        SizedBox(height: t.s3),
+                          SizedBox(height: t.s3),
 
-                        // Token 有效期
-                        DropdownButtonFormField<int>(
-                          initialValue: _selectedTtl,
-                          decoration: const InputDecoration(
-                            labelText: '登录有效期',
-                            prefixIcon: Icon(Icons.timer_outlined),
+                          // Token 有效期
+                          DropdownButtonFormField<int>(
+                            initialValue: _selectedTtl,
+                            decoration: const InputDecoration(
+                              labelText: '登录有效期',
+                              prefixIcon: Icon(Icons.timer_outlined),
+                            ),
+                            items: _ttlOptions.entries
+                                .map(
+                                  (e) => DropdownMenuItem(
+                                    value: e.value,
+                                    child: Text(e.key),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setState(() => _selectedTtl = v);
+                            },
                           ),
-                          items: _ttlOptions.entries
-                              .map(
-                                (e) => DropdownMenuItem(
-                                  value: e.value,
-                                  child: Text(e.key),
+                        ] else if (_loginStep == 'totp-verify') ...[
+                          // 两步验证：输入验证码
+                          Text(
+                            '该账号已启用两步验证，请输入认证器 App 中显示的 6 位验证码。',
+                            style: TextStyle(fontSize: 13, color: t.fgMuted),
+                          ),
+                          SizedBox(height: t.s3),
+                          TextField(
+                            controller: _totpController,
+                            keyboardType: TextInputType.number,
+                            autofocus: true,
+                            maxLength: 9,
+                            decoration: const InputDecoration(
+                              labelText: '验证码',
+                              prefixIcon: Icon(Icons.pin_outlined),
+                              counterText: '',
+                            ),
+                          ),
+                          Text(
+                            '手机丢失时可用恢复码（格式 XXXX-XXXX）',
+                            style: TextStyle(fontSize: 11, color: t.fgSubtle),
+                          ),
+                        ] else if (_loginStep == 'totp-setup') ...[
+                          // 首次配置：显示密钥 + 二维码引导
+                          Text(
+                            '管理员要求启用两步验证。请用认证器 App 扫描下方二维码，'
+                            '或手动输入密钥。',
+                            style: TextStyle(fontSize: 13, color: t.fgMuted),
+                          ),
+                          SizedBox(height: t.s3),
+                          if (_totpUri.isNotEmpty)
+                            Center(
+                              child: Container(
+                                padding: EdgeInsets.all(t.s2),
+                                color: Colors.white,
+                                child: QrImageView(
+                                  data: _totpUri,
+                                  size: 168,
+                                  backgroundColor: Colors.white,
                                 ),
-                              )
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) setState(() => _selectedTtl = v);
-                          },
-                        ),
+                              ),
+                            ),
+                          SizedBox(height: t.s3),
+                          Container(
+                            width: double.infinity,
+                            padding: EdgeInsets.all(t.s2),
+                            decoration: BoxDecoration(
+                              color: t.bgSunken,
+                              borderRadius: BorderRadius.circular(t.rMd),
+                              border: Border.all(color: t.borderDefault),
+                            ),
+                            child: SelectableText(
+                              _totpSecret,
+                              style: TextStyle(
+                                fontSize: 12, letterSpacing: 1.2,
+                                color: t.fgDefault,
+                              ),
+                            ),
+                          ),
+                          SizedBox(height: t.s3),
+                          TextField(
+                            controller: _totpController,
+                            keyboardType: TextInputType.number,
+                            maxLength: 6,
+                            autofocus: true,
+                            decoration: const InputDecoration(
+                              labelText: '认证器显示的 6 位验证码',
+                              prefixIcon: Icon(Icons.pin_outlined),
+                              counterText: '',
+                            ),
+                          ),
+                        ] else ...[
+                          // 恢复码展示（**只此一次**，必须让用户确认已保存）
+                          Container(
+                            padding: EdgeInsets.all(t.s3),
+                            decoration: BoxDecoration(
+                              color: AppTokens.warning500.withValues(
+                                alpha: 0.10,
+                              ),
+                              borderRadius: BorderRadius.circular(t.rMd),
+                              border: Border.all(
+                                color: AppTokens.warning500.withValues(
+                                  alpha: 0.35,
+                                ),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '请立即保存以下恢复码',
+                                  style: TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w600,
+                                    color: t.fgDefault,
+                                  ),
+                                ),
+                                SizedBox(height: t.s1),
+                                Text(
+                                  '手机丢失且无法接收验证码时可用。'
+                                  '每个只能使用一次，离开此页后无法再次查看。',
+                                  style: TextStyle(
+                                    fontSize: 12, color: t.fgMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          SizedBox(height: t.s3),
+                          Container(
+                            width: double.infinity,
+                            padding: EdgeInsets.all(t.s3),
+                            decoration: BoxDecoration(
+                              color: t.bgSunken,
+                              borderRadius: BorderRadius.circular(t.rMd),
+                              border: Border.all(color: t.borderDefault),
+                            ),
+                            child: Wrap(
+                              spacing: t.s4,
+                              runSpacing: t.s2,
+                              children: _recoveryCodes
+                                  .map((c) => SelectableText(
+                                        c,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontFamily: 'monospace',
+                                          color: t.fgDefault,
+                                        ),
+                                      ))
+                                  .toList(),
+                            ),
+                          ),
+                        ],
 
                         // 错误提示（文案与 v1.4.2 一致，仅换成语义色令牌）
                         if (_errorMsg != null) ...[
@@ -251,13 +401,29 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
                         SizedBox(height: t.s6),
 
-                        // 登录按钮（品牌渐变主操作）
+                        // 主操作按钮（按步骤切换）
                         PrimaryGradientButton(
-                          label: '登录',
-                          icon: Icons.login_rounded,
+                          label: _loginStep == 'totp-verify'
+                              ? '验证并登录'
+                              : _loginStep == 'totp-setup'
+                                  ? '完成配置'
+                                  : _loginStep == 'recovery-show'
+                                      ? '我已保存，进入系统'
+                                      : '登录',
+                          icon: _loginStep == 'credentials'
+                              ? Icons.login_rounded
+                              : Icons.verified_user_outlined,
                           loading: _isLoading,
                           expand: true,
-                          onPressed: _isLoading ? null : _handleLogin,
+                          onPressed: _isLoading
+                              ? null
+                              : _loginStep == 'totp-verify'
+                                  ? _handleTotpVerify
+                                  : _loginStep == 'totp-setup'
+                                      ? _handleTotpSetup
+                                      : _loginStep == 'recovery-show'
+                                          ? _finishSetup
+                                          : _handleLogin,
                         ),
                       ],
                     ),
@@ -332,7 +498,25 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       }
 
       // 3. 登录（带 TTL）
-      await authService.login(username, password, maxSeconds: _selectedTtl);
+      //
+      // v1.11.0 认证体系 v2.0：登录可能是**两步的**。
+      // 返回 LoginStep 表示需要继续（验证码 / 首次配置），此时**不能**跳转。
+      final result = await authService.login(
+        username, password, maxSeconds: _selectedTtl,
+      );
+
+      if (result is LoginStep) {
+        if (mounted) {
+          setState(() {
+            _challengeToken = result.challengeToken;
+            _totpSecret = result.secretBase32;
+            _totpUri = result.provisioningUri;
+            _loginStep = result.needsSetup ? 'totp-setup' : 'totp-verify';
+            _totpController.clear();
+          });
+        }
+        return;  // 停在 TOTP 步骤，不跳转
+      }
 
       // 4. 保存服务器地址到历史
       final historyService = ServerHistoryService(session);
@@ -348,11 +532,77 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
+  /// 登录第二步：提交 TOTP 验证码。
+  Future<void> _handleTotpVerify() async {
+    final code = _totpController.text.replaceAll(RegExp(r'\s'), '');
+    if (code.isEmpty) {
+      setState(() => _errorMsg = '请输入验证码');
+      return;
+    }
+    setState(() { _isLoading = true; _errorMsg = null; });
+    try {
+      final authService = ref.read(authServiceProvider);
+      await authService.verifyTotp(
+        challengeToken: _challengeToken, code: code,
+        maxSeconds: _selectedTtl,
+      );
+      final session = ref.read(sessionManagerProvider);
+      final historyService = ServerHistoryService(session);
+      await historyService.addServer(session.serverUrl);
+      if (mounted) context.go('/');
+    } catch (e) {
+      // 失败不清空 challengeToken（服务端允许 3 次重试）
+      setState(() {
+        _errorMsg = e.toString().replaceAll(RegExp(r'^Exception: '), '');
+        _totpController.clear();
+      });
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  /// 登录第二步（另一分支）：完成 TOTP 首次配置。
+  Future<void> _handleTotpSetup() async {
+    final code = _totpController.text.replaceAll(RegExp(r'\s'), '');
+    if (code.isEmpty) {
+      setState(() => _errorMsg = '请输入认证器上显示的验证码');
+      return;
+    }
+    setState(() { _isLoading = true; _errorMsg = null; });
+    try {
+      final authService = ref.read(authServiceProvider);
+      final (_, codes) = await authService.confirmTotpSetup(
+        challengeToken: _challengeToken, code: code,
+        maxSeconds: _selectedTtl,
+      );
+      // 恢复码只此一次，必须先展示给用户保存 —— 不立即跳转
+      if (mounted) {
+        setState(() { _recoveryCodes = codes; _loginStep = 'recovery-show'; });
+      }
+    } catch (e) {
+      setState(() {
+        _errorMsg = e.toString().replaceAll(RegExp(r'^Exception: '), '');
+        _totpController.clear();
+      });
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  /// 用户确认已保存恢复码 → 进入系统。
+  Future<void> _finishSetup() async {
+    final session = ref.read(sessionManagerProvider);
+    final historyService = ServerHistoryService(session);
+    await historyService.addServer(session.serverUrl);
+    if (mounted) context.go('/');
+  }
+
   @override
   void dispose() {
     _serverController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
+    _totpController.dispose();
     super.dispose();
   }
 }

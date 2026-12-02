@@ -7,6 +7,7 @@ import '../config/app_config.dart';
 import 'crypto.dart';
 import 'exception.dart';
 import 'session.dart';
+import 'token_manager.dart';
 import 'stream_frame.dart';
 
 /// HTTP 服务（加密通信层）
@@ -15,6 +16,9 @@ import 'stream_frame.dart';
 class HttpService {
   late final Dio _dio;
   final SessionManager _session;
+
+  /// v1.11.0 认证体系 v2.0：令牌主动续约管理器（单飞 + 预续约）
+  final TokenManager _tokenManager = TokenManager();
 
   HttpService(this._session) {
     _dio = Dio(
@@ -130,11 +134,50 @@ class HttpService {
   }
 
   /// 加密请求（返回解密后的 Map）
+  /// 续约回调：用 refresh token 换新令牌。
+  ///
+  /// 这里刻意**不走** `_encryptedRequest`（避免触发再次续约），
+  /// 而是直接发一次加密请求。服务端 `/auth/renew` 同样走加密信封。
+  Future<({String token, String refreshToken, double expiresAt})> _renewToken(
+    String refreshToken,
+  ) async {
+    final payload = <String, dynamic>{'refresh_token': refreshToken};
+    final plainBytes = utf8.encode(jsonEncode(payload));
+    final envelope = CryptoUtils.encryptEnvelope(
+      _session.sessionKey!,
+      plainBytes,
+    );
+
+    final resp = await _dio.post<Map<String, dynamic>>(
+      '/api/v1/auth/renew',
+      data: envelope,
+      options: Options(headers: {'X-Session-ID': _session.sessionId}),
+    );
+
+    final body = _decryptEnvelope(resp.data!) ?? resp.data!;
+    final expiresIn = (body['expires_in'] as num?)?.toDouble() ?? 3600;
+    return (
+      token: body['token'] as String,
+      refreshToken: body['refresh_token'] as String,
+      expiresAt: DateTime.now().millisecondsSinceEpoch / 1000 + expiresIn,
+    );
+  }
+
   Future<Map<String, dynamic>> _encryptedRequest(
     String method,
     String path,
     Map<String, dynamic>? data,
   ) async {
+    // ── 主动续约（认证体系 v2.0，v1.11.0）──
+    // 在令牌**即将过期**时先换新，避免「请求失败 → 401 → 重发」打断长任务。
+    // 续约是单飞的（TokenManager 保证），并发请求只会触发一次真实续约。
+    //
+    // 注意：续约请求自身也走 `_http.encryptedPost`，会再次进入本方法；
+    // TokenManager 的 `_renewing` 单飞锁保证不会递归。
+    if (_tokenManager.shouldRenew()) {
+      await _tokenManager.renewNow(_renewToken);
+    }
+
     try {
       return await _doEncryptedRequest(method, path, data);
     } on DioException catch (e) {

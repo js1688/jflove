@@ -20,6 +20,30 @@ import {
 import { normalizeServerUrl } from './server-history-service';
 
 /** Python 侧返回的会话快照（见 bridge 的 `_session_view`） */
+/** v1.11.0 认证体系 v2.0：登录两步验证的中间态（**不是**错误） */
+export interface LoginStep {
+  /** totp_required：需输入验证码；totp_setup_required：需先完成配置 */
+  status: 'totp_required' | 'totp_setup_required';
+  /** 中间态令牌（第二步回传） */
+  challenge_token: string;
+  /** 仅 totp_setup_required：Base32 密钥（手动输入用） */
+  secret_base32: string;
+  /** 仅 totp_setup_required：otpauth:// URI（二维码用） */
+  provisioning_uri: string;
+  /** 中间态有效期（秒） */
+  expires_in: number;
+  message: string;
+}
+
+/** 登录结果：要么直接成功拿到会话快照，要么停在两步验证中间态 */
+export type LoginResult = SessionView | LoginStep;
+
+/** 判断登录结果是否为两步验证中间态 */
+export function isLoginStep(r: LoginResult): r is LoginStep {
+  return (r as LoginStep).status === 'totp_required'
+    || (r as LoginStep).status === 'totp_setup_required';
+}
+
 export interface SessionView {
   logged_in: boolean;
   username: string;
@@ -75,13 +99,41 @@ export const authService = {
     username: string,
     password: string,
     localMaxSeconds?: number,
-  ): Promise<SessionView> {
+  ): Promise<LoginResult> {
     const maxSec = localMaxSeconds ?? getLocalSessionMaxSeconds();
-    return await callBridge<SessionView>('auth', 'login', {
+    return await callBridge<LoginResult>('auth', 'login', {
       username,
       password,
       local_max_seconds: maxSec,
     });
+  },
+
+  /**
+   * 登录第二步：提交 TOTP 验证码完成登录。
+   *
+   * @param challengeToken 第一步返回的中间态令牌
+   * @param code 6 位验证码或恢复码（XXXX-XXXX）
+   */
+  async totpVerify(challengeToken: string, code: string): Promise<SessionView> {
+    return await callBridge<SessionView>('auth', 'totp_verify', {
+      challenge_token: challengeToken,
+      code,
+    });
+  },
+
+  /**
+   * 登录第二步（另一分支）：完成 TOTP 首次配置。
+   *
+   * 返回的 `recovery_codes` **只此一次**，必须提示用户保存 ——
+   * 丢失后只能由管理员重置（管理员自己丢失则永久锁死）。
+   */
+  async totpSetup(
+    challengeToken: string,
+    code: string,
+  ): Promise<SessionView & { recovery_codes?: string[] }> {
+    return await callBridge<SessionView & { recovery_codes?: string[] }>(
+      'auth', 'totp_setup', { challenge_token: challengeToken, code },
+    );
   },
 
   /** 登出（清空 Python 侧会话与持久化数据） */

@@ -20,17 +20,60 @@ TEMP_OFFLINE_SUBDIR = "offline"
 TEMP_REPAIR_SUBDIR = "repair"
 
 JWT_ALGORITHM = "ES256"
-# v1.1.4：JWT 有效期上限由 8 小时放宽到 30 天（支持 1天 / 7天 / 30天 选项）。
-# - 默认值 = 1 天（86,400 秒），客户端默认勾选 7 天选项但不传则走此值
-# - 硬上限 = 30 天（2,592,000 秒），配合桌面端 v1.1.4 新增的按天选项
-# - 硬下限 = 60 秒（防止恶意客户端请求 0 秒导致登录立即失效）
-JWT_EXPIRE_DEFAULT_SECONDS = 86400
-JWT_EXPIRE_MAX_SECONDS = 2592000
+# ── 认证体系 v2.0（v1.11.0）───────────────────────────────────────
+# 设计依据：`文档记录/设计文档/v1.11.0.md`「认证体系 v2.0」章节。
+#
+# 令牌职责分离（RFC 6749 语义）：
+#   - Access Token：**无状态**、短命、不落库、靠自然过期撤销；
+#   - Refresh Token：一次性、落库（只存 SHA256）、可立即吊销、用于无感续约。
+JWT_EXPIRE_DEFAULT_SECONDS = 3600
+# Access Token 硬上限 = 1 小时。**不可通过任何配置或客户端请求突破** ——
+# 客户端传更大的 requested_ttl_seconds 会被 clamp 到此值（原先上限 30 天已废弃）。
+JWT_EXPIRE_MAX_SECONDS = 3600
+# 硬下限 = 60 秒（防止恶意客户端请求 0 秒导致登录立即失效）
 JWT_EXPIRE_MIN_SECONDS = 60
 # 兼容老代码引用：JWT_EXPIRE_HOURS 仍可被 import，但内部只读默认秒数派生
 JWT_EXPIRE_HOURS = JWT_EXPIRE_DEFAULT_SECONDS // 3600
 SESSION_EXPIRE_HOURS = 24
 SESSION_KEY_SALT = b"jflove-v1"
+
+# JWT 签名密钥持久化路径。**不再每次启动随机生成** —— 否则服务端一重启
+# 所有已签发令牌全部验签失败（表现为「每次更新服务端都要重新登录」）。
+# 仅持久化**签名密钥**；session_key 仍只留内存（前向保密，AGENTS.md §9.2 第 6 条）。
+JWT_KEY_PATH = os.getenv(
+    "JFLOVE_JWT_KEY_PATH",
+    str(PROJECT_DIR / "jflove-db" / "jwt-signing-key.pem"),
+)
+
+# Refresh Token 有效期选项（秒）：用户登录时可选 7 天 / 30 天。
+# 服务端把客户端请求值 clamp 到 [MIN, MAX]。
+REFRESH_TOKEN_EXPIRE_DEFAULT_SECONDS = 7 * 24 * 3600
+REFRESH_TOKEN_EXPIRE_MIN_SECONDS = 24 * 3600
+REFRESH_TOKEN_EXPIRE_MAX_SECONDS = 30 * 24 * 3600
+
+# ── 登录限流 / 防爆破 ────────────────────────────────────────────
+# 按 (username, 客户端 IP) 双维度计数。登录与密钥交换**两处都限**：
+# 攻击者可以自行完成密钥交换后直接爆破 login，只限 login 不够。
+LOGIN_MAX_FAILURES = 5                 # 连续失败次数上限
+LOGIN_LOCKOUT_SECONDS = 15 * 60        # 触顶后锁定时长（秒）
+LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60  # 失败计数滑动窗口（秒）
+KEY_EXCHANGE_MAX_PER_MINUTE = 30       # 单 IP 每分钟密钥交换次数上限
+
+# ── TOTP（RFC 6238）──────────────────────────────────────────────
+TOTP_ISSUER = "JFLove"
+TOTP_DIGITS = 6                  # 验证码位数
+TOTP_INTERVAL = 30               # 时间步长（秒）
+TOTP_WINDOW = 1                  # 允许前后偏移的步数（±30 秒容错）
+TOTP_CHALLENGE_TTL_SECONDS = 300  # 中间态 challenge_token 有效期（秒）
+TOTP_MAX_ATTEMPTS = 3            # 单个 challenge 连续验证失败上限
+TOTP_RECOVERY_CODE_COUNT = 8     # 恢复码数量（防管理员锁死）
+
+# ── 本地配置加密（KEK/DEK 信封）────────────────────────────────────
+# 服务端主密钥：包裹 TOTP secret 与客户端 DEK。持久化、权限 600。
+MASTER_KEY_PATH = os.getenv(
+    "JFLOVE_MASTER_KEY_PATH",
+    str(PROJECT_DIR / "jflove-db" / "master-key.pem"),
+)
 
 HOST = os.getenv("JFLOVE_HOST", "0.0.0.0")
 PORT = int(os.getenv("JFLOVE_PORT", "8989"))

@@ -16,10 +16,12 @@ import {
   getSessionKey, setSessionKey,
   getSessionId, setSessionId,
   getToken,
+  getRefreshToken,
   setKeyExchangeTime,
   getServerUrl,
   clearSession,
 } from './session';
+import { renewAccessToken, shouldRenew } from './token-manager';
 import { ApiError } from '../types/models';
 import type { KeyExchangeResponse } from '../types/models';
 
@@ -126,6 +128,13 @@ async function encryptedRequest<T>(
     await resyncSession();
   }
 
+  // ── 主动续约（认证体系 v2.0）──
+  // 在令牌**即将过期**时就换新，避免「请求失败 → 401 → 重发」打断长任务。
+  // 续约是单飞的：并发请求只会触发一次真实续约。
+  if (shouldRenew()) {
+    await ensureRenewed();
+  }
+
   const sessionKey = getSessionKey();
   const sessionId = getSessionId();
 
@@ -203,6 +212,13 @@ async function getQueryEncrypted<T>(
   // 已登录但加密会话未建立（如页面刷新后免登录恢复）：自动重新密钥交换
   if ((!getSessionKey() || !getSessionId()) && getToken()) {
     await resyncSession();
+  }
+
+  // ── 主动续约（认证体系 v2.0）──
+  // 在令牌**即将过期**时就换新，避免「请求失败 → 401 → 重发」打断长任务。
+  // 续约是单飞的：并发请求只会触发一次真实续约。
+  if (shouldRenew()) {
+    await ensureRenewed();
   }
 
   const sessionKey = getSessionKey();
@@ -283,11 +299,31 @@ async function handle401AndRetry<T>(
   }
 
   // 登录接口的 401 是"用户名或密码错误"，不应清除会话密钥，直接抛错由 UI 展示
-  if (path === '/api/v1/auth/login') {
+  if (path === '/api/v1/auth/login' || path === '/api/v1/auth/totp/verify'
+      || path === '/api/v1/auth/totp/setup') {
     throw new ApiError(401, detail || '用户名或密码错误');
   }
 
-  // 其余 JWT 过期类 401 — 清除会话，让 UI 层处理
+  // 续约接口自身失败 → 说明 refresh token 已失效（重放检测/吊销/过期），直接登出
+  if (path === '/api/v1/auth/renew' || path === '/api/v1/auth/refresh') {
+    clearSession();
+    throw new ApiError(401, detail || '登录状态已失效，请重新登录');
+  }
+
+  // 其余 JWT 类 401：**先尝试用 refresh token 续约一次**（v1.11.0）。
+  // 典型场景：本地时钟偏差导致预续约没触发，或服务端刚轮换过密钥。
+  // 续约成功就重发原请求，用户完全无感；失败才登出。
+  if (getRefreshToken()) {
+    const renewed = await ensureRenewed();
+    if (renewed) {
+      if (method === 'GET') {
+        return getQueryEncrypted<T>(path, body);
+      }
+      return encryptedRequest<T>(method, path, body, extraHeaders);
+    }
+  }
+
+  // 兜底：清除会话，让 UI 层处理（跳登录页）
   clearSession();
   throw new ApiError(401, detail);
 }
@@ -315,6 +351,46 @@ async function tryDecryptError(
   } catch {
     return null;
   }
+}
+
+// ── Access Token 主动续约（认证体系 v2.0）──
+
+/**
+ * 用 refresh token 换取新令牌（单飞由 token-manager 保证）。
+ *
+ * 与 `resyncSession` 的区别：
+ *   - `resyncSession` 换的是**会话密钥**（ECDH），解决「服务端重启 → session_key 失效」；
+ *   - 本函数换的是 **JWT**，解决「Access Token 1 小时到期」。
+ *   两者是不同层面的东西，401 时可能需要先做前者、再做后者。
+ *
+ * @returns 续约成功 true；失败（无 refresh token / 请求失败）false
+ */
+async function ensureRenewed(): Promise<boolean> {
+  return renewAccessToken(async (refreshToken: string) => {
+    const sessionKey = getSessionKey();
+    const sessionId = getSessionId();
+    if (!sessionKey || !sessionId) {
+      throw new Error('未建立加密会话');
+    }
+    // 注意：续约接口本身也走加密信封（不能用 encryptedRequest 以避免递归续约）
+    const bodyJson = new TextEncoder().encode(
+      JSON.stringify({ refresh_token: refreshToken }),
+    );
+    const { nonce, ciphertext } = encryptEnvelope(sessionKey, bodyJson);
+    const resp = await fetch(`${baseUrl()}/api/v1/auth/renew`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Session-ID': sessionId },
+      body: JSON.stringify({ nonce, ciphertext }),
+    });
+    if (!resp.ok) {
+      throw new Error(`令牌续约失败：HTTP ${resp.status}`);
+    }
+    const raw = await resp.json();
+    const data = decryptResponse<{
+      token: string; refresh_token: string; expires_in: number;
+    }>(sessionKey, raw);
+    return data;
+  });
 }
 
 // ── ECDH 静默续约 ──
@@ -453,6 +529,13 @@ async function downloadStream(
   // 已登录但加密会话未建立（如页面刷新后免登录恢复）：自动重新密钥交换
   if ((!getSessionKey() || !getSessionId()) && getToken()) {
     await resyncSession();
+  }
+
+  // ── 主动续约（认证体系 v2.0）──
+  // 在令牌**即将过期**时就换新，避免「请求失败 → 401 → 重发」打断长任务。
+  // 续约是单飞的：并发请求只会触发一次真实续约。
+  if (shouldRenew()) {
+    await ensureRenewed();
   }
 
   const sessionKey = getSessionKey();

@@ -44,13 +44,27 @@ class TestLocalSessionMaxSecondsPersistence:
         auth_service.save_local_session_max_seconds(7200)
         assert auth_service.load_local_session_max_seconds() == 7200
 
-    def test_save后直接读文件验证值(self) -> None:
+    def test_save后可正确读回值(self) -> None:
+        """
+        v1.11.0 起 session.json 改为**加密存储**，因此不能再直接 `json.load`
+        断言明文键 —— 改为通过公开读取接口验证值正确，并额外断言
+        「磁盘上确实是密文」。
+
+        （原用例直接读明文 JSON，属加密改造后必然过期的旧期望。）
+        """
         auth_service.save_local_session_max_seconds(28800)
-        # 直接读 JSON 文件验证类型
+        assert auth_service.load_local_session_max_seconds() == 28800
+
+        # 磁盘上必须是加密信封，且不含明文键
         with open(auth_service._SESSION_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        assert data["local_session_max_seconds"] == 28800
-        assert isinstance(data["local_session_max_seconds"], int)
+            raw = f.read()
+        envelope = json.loads(raw)
+        assert "nonce" in envelope and "ciphertext" in envelope, (
+            "session.json 未加密（信封格式缺失）"
+        )
+        assert "local_session_max_seconds" not in raw, (
+            "session.json 出现明文键，加密未生效"
+        )
 
     def test_损坏值回退默认(self) -> None:
         # 直接写一个损坏的 JSON

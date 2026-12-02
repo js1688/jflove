@@ -1,6 +1,6 @@
 {
   "source": "jflove-server/src/controllers/*.py",
-  "count": 74,
+  "count": 89,
   "controllers": [
     {
       "file": "jflove-server/src/controllers/auth_controller.py",
@@ -8,7 +8,7 @@
       "tags": [
         "认证"
       ],
-      "count": 5,
+      "count": 9,
       "routes": [
         {
           "method": "POST",
@@ -28,12 +28,32 @@
         {
           "method": "POST",
           "path": "/api/v1/auth/login",
-          "summary": "用户登录"
+          "summary": "用户登录（第一步：密码）"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/auth/totp/verify",
+          "summary": "登录第二步：提交两步验证码"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/auth/totp/setup",
+          "summary": "登录时完成两步验证初始配置"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/auth/renew",
+          "summary": "令牌续约（主动续约，refresh token 轮换）"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/auth/logout",
+          "summary": "登出"
         },
         {
           "method": "POST",
           "path": "/api/v1/auth/refresh",
-          "summary": "刷新 JWT 令牌"
+          "summary": "（兼容）刷新 JWT 令牌"
         }
       ]
     },
@@ -413,7 +433,7 @@
       "tags": [
         "用户管理"
       ],
-      "count": 5,
+      "count": 16,
       "routes": [
         {
           "method": "GET",
@@ -439,6 +459,61 @@
           "method": "PUT",
           "path": "/api/v1/users/{user_id}/enabled",
           "summary": "启用或禁用用户"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/users/me/totp",
+          "summary": "查询自己的两步验证状态"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/users/me/totp/setup",
+          "summary": "开启自己的两步验证（第一步：获取密钥）"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/users/me/totp/confirm",
+          "summary": "开启自己的两步验证（第二步：提交验证码）"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/users/me/totp/reset",
+          "summary": "重置自己的两步验证"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/users/me/password",
+          "summary": "修改自己的密码"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/users/{user_id}/totp/reset",
+          "summary": "重置用户的两步验证"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/v1/users/{user_id}/totp/required",
+          "summary": "设置是否强制用户启用两步验证"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/users/{user_id}/totp/status",
+          "summary": "查询用户的两步验证状态"
+        },
+        {
+          "method": "GET",
+          "path": "/api/v1/users/me/dek",
+          "summary": "获取本地配置加密密钥（DEK 包裹值）"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/users/me/dek",
+          "summary": "保存本地配置加密密钥（DEK）"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/v1/users/me/dek",
+          "summary": "清除本地配置加密密钥（DEK）"
         }
       ]
     },

@@ -15,6 +15,8 @@
 import { useState, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuthStore } from '../stores/auth-store';
+import { QrCode } from '../components/QrCode';
+import type { SessionView } from '../services/auth-service';
 import { authService } from '../services/auth-service';
 import { serverHistoryService } from '../services/server-history-service';
 import { SESSION_TTL_OPTIONS, SESSION_TTL_DEFAULT, APP_VERSION } from '../config/constants';
@@ -23,12 +25,18 @@ import { Icon, Button } from '../components/ui';
 import { ServerUrlInput } from '../components/desktop/ServerUrlInput';
 import { EDITOR_ROUTE, editorRevealPendingOnLogin } from '../utils/scratch/editor-landing';
 
-type Step = 'connect' | 'init-admin' | 'login';
+type Step =
+  | 'connect'
+  | 'init-admin'
+  | 'login'
+  // v1.11.0 认证体系 v2.0：两步验证
+  | 'totp-verify'
+  | 'totp-setup';
 
 /** 登录页 */
 export function LoginPage() {
   const navigate = useNavigate();
-  const { login, keyExchange, isLoggedIn } = useAuthStore();
+  const { login, totpVerify, totpSetup, applySession, keyExchange, isLoggedIn } = useAuthStore();
 
   const [step, setStep] = useState<Step>('connect');
   const [serverUrl, setServerUrl] = useState(serverHistoryService.getDefault());
@@ -39,6 +47,15 @@ export function LoginPage() {
   const [ttlSeconds, setTtlSeconds] = useState(SESSION_TTL_DEFAULT);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // ── 两步验证（v1.11.0）──
+  const [challengeToken, setChallengeToken] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [totpSecret, setTotpSecret] = useState('');
+  const [totpUri, setTotpUri] = useState('');
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  /** 首次配置成功后待应用的会话快照（等用户确认恢复码后再应用） */
+  const [pendingView, setPendingView] = useState<SessionView | null>(null);
 
   // 加载地址历史
   useEffect(() => {
@@ -52,8 +69,13 @@ export function LoginPage() {
   //    它已经先一步 `flushOpenPaths()` 把队列清空；本 effect 跑在它之后，读到的永远是 0。
   //    落点只允许有一个所有者：接线方写下判据，本页只消费。
   useEffect(() => {
-    if (isLoggedIn) navigate(editorRevealPendingOnLogin() ? EDITOR_ROUTE : '/', { replace: true });
-  }, [isLoggedIn, navigate]);
+    // ⚠ 首次配置 TOTP 成功后 store 已置为登录态，但恢复码还没展示给用户。
+    // 若此时直接跳转，恢复码就永远看不到了 —— 管理员忘记 TOTP 时会彻底锁死。
+    // 因此：只要还有未确认的恢复码，就暂停自动跳转（与 Web 端同一约定）。
+    if (isLoggedIn && recoveryCodes.length === 0) {
+      navigate(editorRevealPendingOnLogin() ? EDITOR_ROUTE : '/', { replace: true });
+    }
+  }, [isLoggedIn, recoveryCodes.length, navigate]);
 
   // 密钥交换 + 检测管理员
   const handleConnect = useCallback(async () => {
@@ -109,13 +131,52 @@ export function LoginPage() {
     setLoading(true);
     setError(null);
     try {
-      await login(username.trim(), password, ttlSeconds);
+      const step = await login(username.trim(), password, ttlSeconds);
+      if (step?.status === 'totp_required') {
+        setChallengeToken(step.challenge_token);
+        setTotpCode('');
+        setStep('totp-verify');
+      } else if (step?.status === 'totp_setup_required') {
+        setChallengeToken(step.challenge_token);
+        setTotpSecret(step.secret_base32);
+        setTotpUri(step.provisioning_uri);
+        setTotpCode('');
+        setStep('totp-setup');
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : '登录失败');
     } finally {
       setLoading(false);
     }
   }, [username, password, ttlSeconds, login]);
+
+  // 登录第二步：提交验证码
+  const handleTotpVerify = useCallback(async () => {
+    const code = totpCode.replace(/\s/g, '');
+    if (!code) { setError('请输入验证码'); return; }
+    setLoading(true); setError(null);
+    try {
+      await totpVerify(challengeToken, code);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '验证码校验失败');
+      setTotpCode('');
+    } finally { setLoading(false); }
+  }, [totpCode, challengeToken, totpVerify]);
+
+  // 登录第二步（另一分支）：完成首次配置
+  const handleTotpSetup = useCallback(async () => {
+    const code = totpCode.replace(/\s/g, '');
+    if (!code) { setError('请输入认证器上显示的验证码'); return; }
+    setLoading(true); setError(null);
+    try {
+      const { recoveryCodes: codes, view } = await totpSetup(challengeToken, code);
+      setRecoveryCodes(codes);
+      setPendingView(view);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '配置失败，请确认验证码正确');
+      setTotpCode('');
+    } finally { setLoading(false); }
+  }, [totpCode, challengeToken, totpSetup]);
 
   // 删除历史
   const deleteHistory = (url: string) => {
@@ -285,6 +346,135 @@ export function LoginPage() {
           >
             {loading ? '登录中…' : '登录'}
           </Button>
+        </div>
+      )}
+
+      {/* Step: TOTP 验证码（v1.11.0） */}
+      {step === 'totp-verify' && (
+        <div className="flex flex-col gap-4">
+          <div className="rounded-md border border-line bg-surface-2 p-3">
+            <p className="text-[13px] text-muted">
+              该账号已启用两步验证，请输入认证器 App 中显示的 6 位验证码。
+            </p>
+          </div>
+          <div>
+            <label className="mb-1 block text-[13px] font-medium text-muted">验证码</label>
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={9}
+              value={totpCode}
+              onChange={e => setTotpCode(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && handleTotpVerify()}
+              className="input tabular tracking-[0.3em] text-center text-lg"
+              placeholder="000000"
+              autoFocus
+            />
+            <p className="mt-1 text-[11px] text-subtle">
+              手机丢失时可用恢复码（格式 XXXX-XXXX）
+            </p>
+          </div>
+          <Button
+            variant="primary"
+            className="w-full"
+            loading={loading}
+            disabled={loading}
+            onClick={handleTotpVerify}
+          >
+            {loading ? '验证中…' : '验证并登录'}
+          </Button>
+          <button
+            type="button"
+            className="text-[12px] text-subtle hover:text-muted"
+            onClick={() => {
+              setStep('login'); setChallengeToken('');
+              setTotpCode(''); setError(null);
+            }}
+          >
+            返回重新登录
+          </button>
+        </div>
+      )}
+
+      {/* Step: TOTP 首次配置（v1.11.0） */}
+      {step === 'totp-setup' && (
+        <div className="flex flex-col gap-4">
+          {recoveryCodes.length > 0 ? (
+            <>
+              <div className="rounded-md border border-warn/40 bg-warn/10 p-3">
+                <p className="text-[13px] font-medium text-fg">请立即保存以下恢复码</p>
+                <p className="mt-1 text-[12px] text-muted">
+                  手机丢失且无法接收验证码时，可用其中任意一个登录。
+                  <strong>每个只能使用一次，此页面关闭后无法再次查看。</strong>
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2 rounded-md border border-line bg-surface-2 p-3">
+                {recoveryCodes.map(c => (
+                  <code key={c} className="tabular text-[13px] text-fg">{c}</code>
+                ))}
+              </div>
+              <Button
+                variant="primary"
+                className="w-full"
+                onClick={() => {
+                  if (pendingView) applySession(pendingView);
+                  setRecoveryCodes([]);
+                  setPendingView(null);
+                  navigate(editorRevealPendingOnLogin() ? EDITOR_ROUTE : '/', { replace: true });
+                }}
+              >
+                我已保存，进入系统
+              </Button>
+            </>
+          ) : (
+            <>
+              <div className="rounded-md border border-line bg-surface-2 p-3">
+                <p className="text-[13px] text-muted">
+                  管理员要求启用两步验证。请用认证器 App（如 Google Authenticator、
+                  Microsoft Authenticator）扫描或手动输入以下密钥。
+                </p>
+              </div>
+              {totpUri && (
+                <div className="flex flex-col items-center gap-2 rounded-md border border-line bg-white p-3">
+                  <QrCode value={totpUri} size={168} />
+                  <p className="text-[11px] text-muted">用认证器扫码</p>
+                </div>
+              )}
+              <div>
+                <label className="mb-1 block text-[13px] font-medium text-muted">
+                  密钥（手动输入用）
+                </label>
+                <code className="block select-all break-all rounded-md border border-line bg-surface-2 p-2 text-[12px] text-fg">
+                  {totpSecret}
+                </code>
+              </div>
+              <div>
+                <label className="mb-1 block text-[13px] font-medium text-muted">
+                  认证器显示的 6 位验证码
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={totpCode}
+                  onChange={e => setTotpCode(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && handleTotpSetup()}
+                  className="input tabular tracking-[0.3em] text-center text-lg"
+                  placeholder="000000"
+                />
+              </div>
+              <Button
+                variant="primary"
+                className="w-full"
+                loading={loading}
+                disabled={loading}
+                onClick={handleTotpSetup}
+              >
+                {loading ? '配置中…' : '完成配置'}
+              </Button>
+            </>
+          )}
         </div>
       )}
 

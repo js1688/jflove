@@ -1,6 +1,6 @@
 {
   "name": "jflove-desktop-ui",
-  "version": "1.10.26",
+  "version": "1.11.0",
   "private": true,
   "type": "module",
   "description": "JFLove 桌面端 Web UI：由 Qt 外壳（PySide6 + QtWebEngine）承载，经 QWebChannel 调用 Python 服务层",
@@ -20,6 +20,7 @@
     "highlight.js": "^11.11.0",
     "lucide-react": "^0.469.0",
     "marked": "^15.0.0",
+    "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router": "^7.1.0",
@@ -30,6 +31,7 @@
     "@tailwindcss/vite": "^4.0.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.0",
