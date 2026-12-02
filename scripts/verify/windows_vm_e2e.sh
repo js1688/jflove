@@ -83,8 +83,25 @@ PY
 LOG_FILE=/tmp/jflove-server-verify.log
 LOG_OFF=$(( $(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0) + 1 ))
 newlog() { tail -c +"$LOG_OFF" "$LOG_FILE" 2>/dev/null; }
-HOST_GW="$(ip -4 -o addr show virbr0 | awk '{print $4}' | cut -d/ -f1)"
-[ -n "$HOST_GW" ] || bad "取不到 virbr0 地址（default 网络没起来？）"
+# ── 解析「客机侧访问宿主机」的地址 ──────────────────────────────
+#
+# 两种网络模式，宿主机地址不同：
+#   · bridge（default 网络）→ 取 virbr0 的 IP（如 192.168.122.1）
+#   · user / SLIRP（session 模式，无需 root）→ **固定为 10.0.2.2**（QEMU 约定）
+#
+# 历史缺陷：本脚本曾硬编码只认 virbr0，在 user 网络下直接 `bad` 退出，
+# 造成「session 模式跑不了 Windows 端到端」的假结论。
+# 实测 user 网络下 10.0.2.2 可正常访问宿主机服务，故改为自动识别。
+# ⚠ `|| true` 不可省：脚本开了 `set -e`，而 `ip ... virbr0` 在接口不存在时
+# 返回非零，会让**整个赋值语句**判失败 → 脚本静默跳到 cleanup（无任何报错），
+# 表现为「跑第 0 步就退出、exit 1、看不到原因」。这是排查了半天的真坑。
+HOST_GW="$(ip -4 -o addr show virbr0 2>/dev/null | awk '{print $4}' | cut -d/ -f1 || true)"
+if [ -n "$HOST_GW" ]; then
+    ok "网络模式：bridge（virbr0=$HOST_GW）"
+else
+    HOST_GW="10.0.2.2"
+    ok "网络模式：user/SLIRP（宿主机固定地址 $HOST_GW）"
+fi
 ok "服务端 127.0.0.1:8989，客机侧地址 http://$HOST_GW:8989"
 
 # ── 1. 起 VM ───────────────────────────────────────────────────────
@@ -131,7 +148,7 @@ step "3/6 启动客户端并等待界面"
 # 客户端状态由 launch.ps1 生成的 run-app.cmd 在**jf 用户身份**下清理（QGA 的 SYSTEM 清不到 jf 的 APPDATA）。
 win push "$ROOT/scripts/verify/vm/launch.ps1" 'C:\jf\launch.ps1' >/dev/null
 win exec --ps "powershell -NoProfile -ExecutionPolicy Bypass -File C:\jf\launch.ps1" >/dev/null
-CDP="http://$GUEST_IP:9223"
+CDP="http://$GUEST_IP:9222"
 for _ in $(seq 1 15); do
     curl -fsS -m 2 "$CDP/json/version" >/dev/null 2>&1 && break
     sleep 2
@@ -141,7 +158,7 @@ ok "CDP 就绪：$(curl -fsS -m 3 "$CDP/json/version" | python3 -c 'import json,
 
 WIN_OUT="$SHOT_DIR"
 # 每次 CDP attach 有约 8s 握手开销（QtWebEngine 实测），故单次给 12s、外层给宽一点
-ui() { timeout 25 node scripts/verify/windows_vm_ui.mjs --host "$GUEST_IP" --port 9223 --timeout 12000 "$@"; }
+ui() { timeout 25 node scripts/verify/windows_vm_ui.mjs --host "$GUEST_IP" --port 9222 --timeout 12000 "$@"; }
 ui_text() { ui --eval "document.body.innerText" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("eval",""))'; }
 
 # QtWebEngine 的 /json/version 会早于页面渲染就绪，先等一小会儿再轮询
