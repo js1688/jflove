@@ -124,6 +124,11 @@ GUEST_IP="$(win ip)"
 [ -n "$GUEST_IP" ] || bad "取不到客机 IP"
 ok "客机 $VM @ $GUEST_IP"
 
+# CDP attach 地址：桥接/system 模式可直连客机端口；session 模式的 user/SLIRP 网络
+# **宿主机无法主动连客机**（veiled 2026-12-08 v1.11.2 首发复核踩到：curl 客机:9222 超时，
+# 被误判成"QtWebEngine 未暴露调试端口"）。SLIRP 下改用 QEMU hostfwd 转发到客机内
+# portproxy 端口（launch.ps1 已建 0.0.0.0:9223 → 127.0.0.1:9222）。
+
 # ── 2. 安装真实安装包 ──────────────────────────────────────────────
 step "2/6 安装 Windows 安装包 v$VERSION"
 if [ "$SKIP_INSTALL" -eq 1 ] && win exec "if exist \"C:\\Program Files\\JFLove\\JFLove.exe\" (exit 0) else (exit 1)"; then
@@ -161,17 +166,28 @@ step "3/6 启动客户端并等待界面"
 # 客户端状态由 launch.ps1 生成的 run-app.cmd 在**jf 用户身份**下清理（QGA 的 SYSTEM 清不到 jf 的 APPDATA）。
 win push "$ROOT/scripts/verify/vm/launch.ps1" 'C:\jf\launch.ps1' >/dev/null
 win exec --ps "powershell -NoProfile -ExecutionPolicy Bypass -File C:\jf\launch.ps1" >/dev/null
-CDP="http://$GUEST_IP:9222"
+CDP_HOST="$GUEST_IP"; CDP_PORT=9222; CDP_LOCAL=0
+# 先试直连（桥接）；不通则按 SLIRP 走 hostfwd
+if ! curl -fsS -m 3 "http://$CDP_HOST:$CDP_PORT/json/version" >/dev/null 2>&1; then
+    VIRSH=(virsh -c qemu:///session)
+    for _ in 1 2 3; do
+        "${VIRSH[@]}" qemu-monitor-command "$VM" --hmp "hostfwd_add hostnet0 tcp:127.0.0.1:9223-:9223" >/dev/null 2>&1 || true
+        sleep 2
+        curl -fsS -m 3 "http://127.0.0.1:9223/json/version" >/dev/null 2>&1 && { CDP_HOST=127.0.0.1; CDP_PORT=9223; CDP_LOCAL=1; break; }
+    done
+fi
+[ "$CDP_LOCAL" = "1" ] && ok "网络为 user/SLIRP：已建 hostfwd 127.0.0.1:9223 → 客机 9223（客机 portproxy → 9222）"
+CDP="http://$CDP_HOST:$CDP_PORT"
 for _ in $(seq 1 15); do
     curl -fsS -m 2 "$CDP/json/version" >/dev/null 2>&1 && break
     sleep 2
 done
-curl -fsS -m 3 "$CDP/json/version" | grep -q QtWebEngine || bad "CDP 不可用（QtWebEngine 未暴露调试端口）"
+curl -fsS -m 3 "$CDP/json/version" | grep -q QtWebEngine || bad "CDP 不可用（QtWebEngine 未暴露调试端口，host=$CDP_HOST port=$CDP_PORT）"
 ok "CDP 就绪：$(curl -fsS -m 3 "$CDP/json/version" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["User-Agent"].split(")")[1].strip())')"
 
 WIN_OUT="$SHOT_DIR"
 # 每次 CDP attach 有约 8s 握手开销（QtWebEngine 实测），故单次给 12s、外层给宽一点
-ui() { timeout 25 node scripts/verify/windows_vm_ui.mjs --host "$GUEST_IP" --port 9222 --timeout 12000 "$@"; }
+ui() { timeout 25 node scripts/verify/windows_vm_ui.mjs --host "$CDP_HOST" --port "$CDP_PORT" --timeout 12000 "$@"; }
 ui_text() { ui --eval "document.body.innerText" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("eval",""))'; }
 
 # QtWebEngine 的 /json/version 会早于页面渲染就绪，先等一小会儿再轮询

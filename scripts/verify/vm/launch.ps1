@@ -24,6 +24,18 @@ Set-Content -Path 'C:\jf\run-app.cmd' -Value $cmd -Encoding ASCII
 
 schtasks /delete /tn JFApp /f 2>$null | Out-Null
 schtasks /create /tn JFApp /tr 'C:\jf\run-app.cmd' /sc once /st 23:59 /ru jf /rl highest /it /f | Out-Null
-schtasks /run /tn JFApp | Out-Null
-Start-Sleep -Seconds 2
+# Retry: `schtasks /run` right after the interactive session starts can silently no-op
+# (task needs the console session to be fully up). Poll the CDP port and re-run the task
+# instead of failing the whole e2e on a race (hit on 2026-12-08 v1.11.2 release check).
+$launched = $false
+for ($i = 0; $i -lt 15; $i++) {
+    schtasks /run /tn JFApp | Out-Null
+    Start-Sleep -Seconds 3
+    $proc = Get-Process JFLove -ErrorAction SilentlyContinue
+    $port = Get-NetTCPConnection -State Listen -LocalPort 9222 -ErrorAction SilentlyContinue
+    if ($proc -and $port) { $launched = $true; break }
+    # a half-started app can hold the single-instance lock; clear it before retrying
+    if ($proc) { $proc | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }
+}
+if ($launched) { 'app: LISTENING 9222 after ' + ($i + 1) + ' attempt(s)' } else { 'app: FAILED to expose 9222' }
 'portproxy:'; netsh interface portproxy show v4tov4
