@@ -26,6 +26,12 @@ def _isolate_session_file(monkeypatch):
     tmp_dir = tempfile.mkdtemp()
     tmp_file = os.path.join(tmp_dir, "session.json")
     monkeypatch.setattr("src.services.auth_service._SESSION_FILE", tmp_file)
+    # v1.11.2：keyring 不可用时 DEK 兜底文件也写这个临时目录，不碰真实用户数据
+    from src.config import settings
+    from src.utils import local_crypto
+
+    monkeypatch.setattr(settings, "LOCAL_STORAGE_DIR", tmp_dir)
+    local_crypto.reset_dek_cache()
     yield
     # 清理临时目录
     try:

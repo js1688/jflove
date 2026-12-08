@@ -13,7 +13,7 @@
 # 用法：
 #   scripts/verify/vm-win.sh probe              # 自检：哪条通道可用、靶机是否就绪
 #   scripts/verify/vm-win.sh up                 # 起 VM + 等 QGA（自动选通道/备盘/define）
-#   scripts/verify/vm-win.sh down               # ACPI 关机 → 兜底 destroy
+#   scripts/verify/vm-win.sh down               # **优雅关机** + 磁盘完整性自检（验证收尾必跑）
 #   scripts/verify/vm-win.sh status             # 状态 / IP / QGA / 磁盘
 #   scripts/verify/vm-win.sh shot [out]         # 截屏（默认 /tmp/jf-win/shot.png）
 #   scripts/verify/vm-win.sh net up|down        # 断网注入（仅 system 模式支持 virsh net-*）
@@ -100,23 +100,106 @@ cmd_up() {
     return 0
 }
 
+# ── 优雅关机（验证收尾的唯一入口）────────────────────────────────
+#
+# 为什么这么讲究：靶机是常备资产，磁盘里是真实的 Windows 安装与用户数据。
+#   · 首选 ACPI `shutdown` —— Windows 会正常落盘、关闭句柄，磁盘不会脏；
+#   · `destroy`（断电）只作为超时兜底，且必须显式报告「发生过强制断电」，
+#     因为断电可能在 qcow2 里留下未提交的簇，必须 `qemu-img check` 自证没坏；
+#   · **禁止 undefine** —— 域定义要留着，下次 up 才能秒起；删了就要重建系统。
+#
+# 退出码：0 = 优雅关闭且三项自检全绿；1 = 有残留/磁盘异常，需人工处理。
+VM_SHUT_WAIT="${JF_VM_SHUT_WAIT:-120}"    # ACPI 等待上限（秒）
+VM_CHECK_WAIT="${JF_VM_CHECK_WAIT:-300}"  # qemu-img check 上限（秒），37G 稀疏盘实测数十秒
+
 cmd_down() {
+    local forced=0 rc=0
+
     case "$(dom_state)" in
         "" ) say "域不存在，无需停止"; return 0 ;;
         运行|running|paused|挂起) ;;
-        *) say "当前状态：$(dom_state)，无需停止"; return 0 ;;
+        *)   say "当前状态：$(dom_state)，无需停止（磁盘保持完好）"; return 0 ;;
     esac
-    say "ACPI 关机…"
+
+    say "ACPI 关机（优雅，最多 ${VM_SHUT_WAIT}s）…"
     jf_vsh shutdown "$VM" >/dev/null 2>&1 || true
     local i
-    for ((i = 0; i < 40; i++)); do
-        case "$(dom_state)" in ""|"关闭"|"shut off") say "已关机 ✓"; return 0 ;; esac
+    for ((i = 0; i < VM_SHUT_WAIT / 3; i++)); do
+        case "$(dom_state)" in
+            ""|"关闭"|"shut off") break ;;
+        esac
         sleep 3
     done
-    say "ACPI 超时，强制 destroy"
-    jf_vsh destroy "$VM" >/dev/null 2>&1 || true
-    say "已停止（磁盘保留，下次 up 秒起）"
-    return 0
+
+    case "$(dom_state)" in
+        ""|"关闭"|"shut off") say "ACPI 关机成功 ✓" ;;
+        *)
+            forced=1
+            say "⚠ ACPI ${VM_SHUT_WAIT}s 未完成，兜底 destroy（强制断电）"
+            say "  注意：强制断电可能留下未提交的 qcow2 簇，下面用 qemu-img check 自证"
+            jf_vsh destroy "$VM" >/dev/null 2>&1 || true
+            for ((i = 0; i < 10; i++)); do
+                case "$(dom_state)" in ""|"关闭"|"shut off") break ;; esac
+                sleep 1
+            done
+            ;;
+    esac
+
+    # ── 自检 1：域状态必须真的关了 ──
+    case "$(dom_state)" in
+        ""|"关闭"|"shut off") say "自检① 域状态：已关闭 ✓" ;;
+        *) say "自检① 域状态：仍为「$(dom_state)」✗"; rc=1 ;;
+    esac
+
+    # ── 自检 2：宿主机上不允许残留 qemu 进程（这才是「占资源」的真凶）──
+    # 用 `[q]emu-system` 括号技巧：`pgrep -f` 会连**本脚本自己的命令行**一起匹配，
+    # 直写 `qemu-system` 会永远命中自己 → 每轮验证都被误判成"有残留"（实测踩过）。
+    local qemu_pids
+    qemu_pids="$(pgrep -f "[q]emu-system.*guest=${VM}" 2>/dev/null || true)"
+    if [ -n "$qemu_pids" ]; then
+        say "自检② qemu 进程：仍有残留 ✗ → $(printf '%s' "$qemu_pids" | tr '\n' ' ')"
+        rc=1
+    else
+        say "自检② qemu 进程：无残留 ✓"
+    fi
+
+    # ── 自检 3：磁盘完整性（断电后尤其重要）──
+    local disk="${JF_WIN_DISK:-$JF_SESS_DISK}"
+    if [ ! -f "$disk" ]; then
+        say "自检③ 磁盘：$disk 不存在，跳过校验"
+    elif ! command -v qemu-img >/dev/null 2>&1; then
+        say "自检③ 磁盘：qemu-img 不可用，无法校验（不算通过）"
+        rc=1
+    else
+        local out
+        out="$(timeout "$VM_CHECK_WAIT" qemu-img check "$disk" 2>&1)"
+        local crc=$?
+        if [ "$crc" -eq 124 ]; then
+            say "自检③ 磁盘：qemu-img check 超时 ${VM_CHECK_WAIT}s，未完成校验 ✗"
+            rc=1
+        elif [ "$crc" -ne 0 ]; then
+            say "自检③ 磁盘：qemu-img check 失败（退出码 $crc）✗"
+            printf '%s\n' "$out" | tail -5 | sed 's/^/    /'
+            rc=1
+        elif printf '%s' "$out" | grep -qi "corrupt\|leaked"; then
+            say "自检③ 磁盘：发现损坏/泄漏 ✗"
+            printf '%s\n' "$out" | tail -5 | sed 's/^/    /'
+            rc=1
+        else
+            say "自检③ 磁盘：qemu-img check 通过 ✓（$(printf '%s' "$out" | tail -1)）"
+        fi
+    fi
+
+    if [ "$forced" -eq 1 ]; then
+        say "⚠ 本轮发生过强制断电（可复现则排查客机为何不响应 ACPI）"
+    fi
+
+    if [ "$rc" -eq 0 ]; then
+        say "已优雅释放靶机，宿主机零占用，磁盘完好（域定义保留，下次 up 秒起）"
+    else
+        say "关闭后自检未全绿，请勿直接开始下一轮验证" >&2
+    fi
+    return "$rc"
 }
 
 cmd_status() {
@@ -177,7 +260,7 @@ cmd_footprint() {
     echo "停止前已用内存: ${before} MB"
     echo "停止后已用内存: ${after} MB"
     echo "释放: $((before - after)) MB"
-    if pgrep -f "guest=${VM}" >/dev/null 2>&1; then
+    if pgrep -f "[q]emu-system.*guest=${VM}" >/dev/null 2>&1; then
         say "警告：仍有 qemu 进程残留"
         return 1
     fi

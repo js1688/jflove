@@ -126,7 +126,7 @@ async def _repair_db_factory():
 
 app = FastAPI(
     title="JFLove Server",
-    version="1.11.1",
+    version="1.11.2",
     lifespan=lifespan,
 )
 

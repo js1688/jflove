@@ -31,7 +31,7 @@ description: "运维工程师，负责构建、打包、部署、发布与生产
 | jflove-web | `docker version` | Docker 已启动（web 用 Docker 多阶段构建，无需本地 Node） |
 | jflove-app R8 检查 | `grep -nE "isMinifyEnabled\s*=\s*true\|isShrinkResources\s*=\s*true" jflove-app/android/app/build.gradle.kts` / `findstr ...` | **无输出**（R8 必须关闭，见下方 ⚠️） |
 
-> ⚠️ **移动端 R8 禁令（强制）**：`android/app/build.gradle.kts` 的 release buildType 中 `isMinifyEnabled` 和 `isShrinkResources` 必须为 `false`。Flutter 的 Dart 编译器已做 tree-shaking，再叠加 R8 的 `proguard-android-optimize.txt` 激进优化会破坏 Flutter 引擎和插件的反射/FFI 调用链，导致 release APK 闪退或白屏。**此项检查为发布阻塞项，不通过则阻断发布。**
+> ⚠️ **移动端 R8 禁令（强制）**：release buildType 的 `isMinifyEnabled` / `isShrinkResources` 必须为 `false`。Dart 已做 tree-shaking，叠加 R8 激进优化会破坏引擎与插件的反射/FFI 调用链，导致 release APK 闪退或白屏。**发布阻塞项，不通过则阻断发布。**
 
 **如果环境不满足，在版本发布记录中标记为"❌ 环境未就绪"并列出需安装的组件，不得跳过构建步骤直接输出"无变更"**。
 
@@ -168,7 +168,7 @@ git push origin v<version>
 > 对应 `AGENTS.md §5.1.1` / `§5.1.2`。**`jflove-db/jflove-dev.db` 是表结构基准**，`jflove-prod.db` 的结构发布前必须与它对齐 —— 但前提是 **dev 自己先等于"当前程序代码期望的结构"**，否则两边会一起被带偏。
 > 本项目**没有任何脚本会自动把 dev 结构同步到 prod** —— 这是发布时的显式步骤，**不得凭记忆跳过、不得默认"上次对齐过"**。
 >
-> ⚠️ **不要指望 `init_db()` 兜底**：它的运行时迁移只会"加表 / 加列 / 建索引"，**管不到"需要去掉约束"这类既有结构变更**（例：`users.username` 去掉列级 `UNIQUE`，改成「普通索引 + 活跃行部分唯一索引」）。prod 库会被这种变更**悄悄落在后面**：若直接发布，就会带着旧约束上线（被软删账号的用户名被永久占用，同名重建报 `UNIQUE constraint failed`）。
+> ⚠️ **不要指望 `init_db()` 兜底**：它的运行时迁移只会"加表 / 加列 / 建索引"，**管不到"需要去掉约束"**（如 `users.username` 去列级 `UNIQUE`）。prod 会被悄悄落在后面，带着旧约束上线。
 
 ### 三道关（脚本内置，退出码即判据）
 
@@ -271,11 +271,9 @@ python scripts/check_db_schema.py --align
 
 ### prod 库「空库」校验口径
 
-`jflove-server/build.py::assert_prod_db_empty()` 在**打镜像前**校验 prod 不含业务数据（白名单口径见 `AGENTS.md §5.1.3`）：
-
-- **允许**：`config` 表存在 `init_db()` 首次运行幂等写入的默认键 —— `media_repair_enabled=0`、`media_repair_allow_transcode=0`（值必须等于默认值，属"初始化数据"）；
-- **中止构建**：其余任何表非空，或 `config` 出现白名单外的键 / 被改过的值；
-- **发布前若被这条校验拦下，不要绕过校验、不要临时注释代码**，先查清哪张表带了数据、清理生产库后再重跑构建。
+`jflove-server/build.py::assert_prod_db_empty()` 在**打镜像前**校验 prod 不含业务数据
+（白名单与中止条件见 `AGENTS.md §5.1.3`）。**被拦下时不要绕过校验、不要临时注释代码**，
+先查清哪张表带了数据、清理生产库后再重跑构建。
 
 ## 发布步骤
 
@@ -391,9 +389,11 @@ scripts/verify/windows_vm_e2e.sh --keep
   `桌面应用已启动（v<版本>，Web UI）` 再跑 e2e。**只看大小/哈希不算回验**。
 - **虚拟机"关闭"≠"不可用"，不许据此跳过真机验证**：`probe.sh` 的
   `windows_vm=关闭` / `android=no-device` 只是**当前状态**。自己起起来：
-  - `virsh -c qemu:///system list --all`（默认 `qemu:///session` 看不到域）→ `scripts/verify/vm-win.sh up`
+  - `scripts/verify/vm-win.sh probe` → `up`（内部自动选 system/session 通道，**不要手写 virsh 绕开**）
   - `"$ANDROID_HOME/emulator/emulator" -avd <avd> -gpu host -no-audio -no-boot-anim &`
-  - 用完必须关：`vm-win.sh down` / `adb emu kill`，并确认 `pgrep -c qemu-system-x86_64` → 0。
+- **靶机用完必须优雅关闭（发布收尾硬约束）**：收尾跑 `scripts/verify/vm-win.sh down`，退出码非 0 ⇒ **不得宣布发布完成**。判据三行：`自检① 域状态：已关闭` / `自检② qemu 进程：无残留` / `自检③ 磁盘：qemu-img check 通过`。
+  **禁止** `virsh destroy` 抢先手、**禁止** `undefine`；Android 对应 `emulator.sh stop`。
+  `run_all.sh` 已 EXIT 兜底（含失败/Ctrl-C），只有 `--keep-vm` 才保留；细则见 `testing` 技能同名条目。
 - **客机内多半上不了外网**（VPN 只在宿主机）：别在客机 `curl github.com`，
   改为宿主机 `python3 -m http.server 8899` 托管**同一份 CI 产物**，客机从
   `http://<virbr0>:8899/...` 拉取；客机侧独立核对 `Length` + `VersionInfo.ProductVersion`。

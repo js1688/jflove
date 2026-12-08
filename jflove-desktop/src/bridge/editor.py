@@ -42,7 +42,6 @@
 from __future__ import annotations
 
 import inspect
-import json
 import threading
 from typing import Any, Callable
 
@@ -50,6 +49,7 @@ from PySide6.QtWidgets import QFileDialog
 
 from src.services import editor_service, scratch_service
 from src.services.text_detect_service import safe_ref
+from src.utils import local_crypto
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -561,8 +561,12 @@ def _h_editor_shortcuts_load(_p: dict) -> dict:
     """
     empty: dict = {"version": 0, "bindings": {}}
     try:
-        with open(_shortcuts_file_path(), "r", encoding="utf-8") as fp:
-            raw = json.load(fp)
+        # v1.11.2 复核 N-6：用 read_json_or_none 区分「不存在」与「解不开」，
+        # 否则解不开时会回落默认键位，随后保存就把旧偏好覆盖掉
+        ok, raw = local_crypto.read_json_or_none(_shortcuts_file_path())
+        if not ok:
+            logger.warning("快捷键偏好无法解密，本次回退默认键位且拒绝保存")
+            return dict(empty)
     except FileNotFoundError:
         return dict(empty)
     except (OSError, ValueError) as exc:
@@ -631,8 +635,9 @@ def _h_editor_shortcuts_save(p: dict) -> dict:
     if isinstance(modifier, str) and 0 < len(modifier) <= MAX_SHORTCUT_KEY_CHARS:
         payload["blockSelectModifier"] = modifier
 
-    data = (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    editor_service.atomic_write(_shortcuts_file_path(), data)
+    # v1.11.2：AES-256-GCM 加密信封 + 原子写 + 0600（不再写明文 JSON）
+    if not local_crypto.write_json_guarded(_shortcuts_file_path(), payload):
+        raise ValueError("快捷键偏好无法解密，为避免覆盖旧数据已停止写入")
     logger.info("快捷键偏好已写入（%d 条绑定）", len(bindings))
     return {"ok": True, "saved": len(bindings)}
 

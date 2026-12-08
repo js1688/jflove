@@ -14,6 +14,7 @@ import { serverHistoryService } from '../services/server-history-service';
 import { diskService } from '../services/disk-service';
 import { noteService } from '../services/note-service';
 import { DirTreeModal } from '../components/DirTreeModal';
+import { AccountSecurityCard } from '../components/AccountSecurityCard';
 import { PageHeader } from '../components/PageHeader';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { SecurityPage } from './SecurityPage';
@@ -33,6 +34,7 @@ import {
   type IconName,
 } from '../components/ui';
 import { ServerUrlInput } from '../components/desktop/ServerUrlInput';
+import { callBridge } from '../utils/desktop-bridge';
 import {
   ShortcutsSettingsDialog,
   formatBindingForDisplay,
@@ -104,6 +106,29 @@ export function SettingsPage() {
   const [serverMsg, setServerMsg] = useState<string | null>(null);
   // 移动端「修改服务器地址」底部弹窗
   const [showServerSheet, setShowServerSheet] = useState(false);
+
+  // 本地存储加密状态（v1.11.2）：数据源是 Python 桥的 security.localEncryptionStatus
+  const [encReport, setEncReport] = useState<LocalEncryptionReport | null>(null);
+  const [encLoading, setEncLoading] = useState(false);
+  const [encError, setEncError] = useState<string | null>(null);
+
+  const loadEncryptionStatus = async () => {
+    setEncLoading(true);
+    setEncError(null);
+    try {
+      setEncReport(await callBridge<LocalEncryptionReport>(
+        'security', 'localEncryptionStatus', {},
+      ));
+    } catch (e) {
+      setEncError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setEncLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadEncryptionStatus();
+  }, []);
 
   // 保存服务端地址并重新密钥交换（需求 §2.7；对标桌面端：换地址后需重新登录）
   const handleSaveServerUrl = async () => {
@@ -295,6 +320,10 @@ export function SettingsPage() {
               登录凭证过期时间：{new Date(effectiveExpire * 1000).toLocaleString('zh-CN')}（剩余 {remainingText}）
             </div>
           )}
+          {/* v1.11.2 账号安全（需求 FR-1）：两步验证状态 / 改密 / 开启 / 重置 */}
+          <div className="mb-3 border-t border-line-subtle pt-3">
+            <AccountSecurityCard />
+          </div>
           <Button
             variant="ghost"
             size="sm"
@@ -304,6 +333,67 @@ export function SettingsPage() {
           >
             退出登录
           </Button>
+        </Section>
+
+        {/* v1.11.2 本地存储加密（需求 FR-3）：算法 / 密钥来源 / 文件数 / 路径 + 重新检测 */}
+        <Section icon="locked" title="本地存储加密">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0 text-[11.5px] leading-relaxed text-subtle">
+              {encReport
+                ? encReport.ok
+                  ? '全部配置文件均为密文信封且可正常解密'
+                  : (encReport.undecryptable_files?.length ?? 0) > 0
+                    ? `${encReport.undecryptable_files?.length} 个文件无法解密（密钥不匹配或文件损坏）`
+                    : `${encReport.plaintext_files.length} 个配置文件仍是明文，建议重新启动以触发迁移`
+                : encLoading
+                  ? '正在检测…'
+                  : '尚未检测'}
+            </div>
+            <Button size="sm" icon="refresh" loading={encLoading} onClick={() => void loadEncryptionStatus()}>
+              重新检测
+            </Button>
+          </div>
+
+          {encError && (
+            <div className="mt-2 text-[11.5px] text-danger-700" role="alert">
+              检测失败：{encError}
+            </div>
+          )}
+
+          {encReport && (
+            <>
+              <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11.5px]">
+                <div className="text-subtle">加密算法</div>
+                <div className="text-fg">AES-256-GCM</div>
+                <div className="text-subtle">密钥来源</div>
+                <div className="text-fg">{dekSourceLabel(encReport.dek_source)}</div>
+                <div className="text-subtle">已加密文件</div>
+                <div className="text-fg">{encReport.files.filter(f => f.encrypted).length} 个</div>
+                <div className="text-subtle">明文文件</div>
+                <div className={encReport.ok ? 'text-fg' : 'text-danger-700'}>
+                  {encReport.plaintext_files.length} 个
+                </div>
+                <div className="text-subtle">存储路径</div>
+                <div className="break-all text-fg">{encReport.storage_dir}</div>
+              </div>
+              {encReport.plaintext_files.length > 0 && (
+                <div className="mt-2 break-all rounded-md border border-danger-500/25 bg-danger-50 px-3 py-2 text-[11px] text-danger-700">
+                  明文文件：{encReport.plaintext_files.join('、')}
+                </div>
+              )}
+              {(encReport.undecryptable_files?.length ?? 0) > 0 && (
+                <div className="mt-2 break-all rounded-md border border-danger-500/25 bg-danger-50 px-3 py-2 text-[11px] text-danger-700" role="alert">
+                  <div className="font-medium">以下文件无法解密（数据可能不可恢复）</div>
+                  <div className="mt-1">{encReport.undecryptable_files?.join('、')}</div>
+                  <div className="mt-1">请勿清空密钥；可尝试从服务端恢复 DEK 后重新检测。</div>
+                </div>
+              )}
+              <div className="mt-2 text-[10.5px] leading-relaxed text-subtle">
+                草稿目录（scratch）与本地 SQLite 索引不参与加密（需求 §5 决策）。
+                检测时间：{new Date(encReport.checked_at).toLocaleString('zh-CN')}
+              </div>
+            </>
+          )}
         </Section>
 
         {/* 管理面板入口（仅移动端显示；PC 端侧边栏已有入口，避免重复） */}
@@ -504,6 +594,39 @@ export function SettingsPage() {
       )}
     </div>
   );
+}
+
+/** 本地存储加密报告（Python 侧 `local_crypto.storage_encryption_report()` 的投影） */
+interface LocalEncryptionFile {
+  name: string;
+  encrypted: boolean;
+  bytes: number;
+}
+
+interface LocalEncryptionReport {
+  ok: boolean;
+  dek_source: string;
+  files: LocalEncryptionFile[];
+  plaintext_files: string[];
+  /** 信封形态但**无法解密**（密钥不匹配/文件损坏）—— 复核 G-8 */
+  undecryptable_files?: string[];
+  excluded: string[];
+  storage_dir: string;
+  checked_at: string;
+}
+
+/** DEK 来源 → 界面文案 */
+function dekSourceLabel(source: string): string {
+  switch (source) {
+    case 'keyring':
+      return '操作系统密钥库（keyring）';
+    case 'local-file':
+      return '本地密钥文件（storage/.local-dek，权限 0600）';
+    case 'none':
+      return '不可用（请检查系统密钥库）';
+    default:
+      return source;
+  }
 }
 
 /** 将秒数格式化为可读时长（如 29 天 23 小时 59 分） */

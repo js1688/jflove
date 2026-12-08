@@ -138,21 +138,25 @@ class TestDEK格式:
 
 class TestKeyring降级:
     """
-    keyring 不可用时（无图形会话的 Linux）必须**降级明文**而非崩溃。
+    v1.11.2：keyring 不可用时**不再降级明文**，改用 `storage/.local-dek`（0600）兜底。
 
-    理由：加密是增强项，不能让"加密初始化失败"变成"应用打不开"。
+    理由：需求 §5 明确「可用性不能靠明文换」——仍然加密，只是密钥来源改为本地文件。
+    完整兜底/迁移/报告用例见 `test_local_crypto_v1_11_2.py`。
     """
 
-    def test_keyring不可用抛明确异常(self, monkeypatch):
-        import builtins
+    def test_keyring不可用时落本地密钥文件(self, monkeypatch, tmp_path):
+        from src.config import settings
 
-        real_import = builtins.__import__
+        monkeypatch.setattr(local_crypto, "_read_keyring_dek_state", lambda: ("absent", None))
+        monkeypatch.setattr(local_crypto, "_write_keyring_dek", lambda dek: False)
+        monkeypatch.setattr(settings, "LOCAL_STORAGE_DIR", str(tmp_path))
+        local_crypto.reset_dek_cache()
 
-        def fake_import(name, *args, **kwargs):
-            if name == "keyring":
-                raise ImportError("no keyring")
-            return real_import(name, *args, **kwargs)
-
-        monkeypatch.setattr(builtins, "__import__", fake_import)
-        with pytest.raises(RuntimeError, match="keyring"):
-            local_crypto.get_or_create_dek()
+        # v1.11.2 第五轮复核 A 方案：读取路径不再自动生成，
+        # 首启必须显式走 ensure_dek_for_first_run()
+        dek, source = local_crypto.ensure_dek_for_first_run()
+        assert len(dek) == 32
+        assert source == "local-file"
+        assert (tmp_path / ".local-dek").exists()
+        # 读回路径应拿到同一把（不再创建）
+        assert local_crypto.get_dek_with_source()[0] == dek

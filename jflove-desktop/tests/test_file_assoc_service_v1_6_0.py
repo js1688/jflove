@@ -34,7 +34,8 @@ from types import SimpleNamespace
 import pytest
 
 from src.config import settings
-from src.services import editor_service, file_assoc_service
+from src.services import file_assoc_service
+from src.utils import local_crypto
 
 #: 夹具 manifest：字段形状照 §5.1（与真实生成物同构，只是条目少）
 FIXTURE_MANIFEST = {
@@ -63,6 +64,9 @@ def isolated(tmp_path, monkeypatch):
     storage.mkdir()
     config = storage / "file_assoc.json"
     monkeypatch.setattr(settings, "FILE_ASSOC_FILE", str(config))
+    # v1.11.2：配置改为加密落盘，DEK 兜底文件也落在同一个临时 storage 目录
+    monkeypatch.setattr(settings, "LOCAL_STORAGE_DIR", str(storage))
+    local_crypto.reset_dek_cache()
 
     manifest = tmp_path / "ui-public" / "file-assoc.manifest.json"
     manifest.parent.mkdir()
@@ -118,7 +122,8 @@ def test_set_then_get_roundtrip(isolated):
     """勾选归一去重后落盘，重新读取仍在（跨重启保留）。"""
     result = file_assoc_service.set(["  .JSON ", "log", "json"])
     assert result == {"ok": True, "selected": ["json", "log"]}
-    on_disk = json.loads(isolated.config.read_text(encoding="utf-8"))
+    # v1.11.2：落盘为 AES-256-GCM 信封，必须经 helper 解密后再断言结构
+    on_disk = local_crypto.read_json(str(isolated.config))
     assert on_disk == {"version": 1, "selected": ["json", "log"]}
     assert file_assoc_service.get()["selected"] == ["json", "log"]
 
@@ -170,7 +175,12 @@ def test_set_refuses_when_manifest_missing(isolated, monkeypatch):
 # ── 4. 原子写（§6.2.1） ──────────────────────────────────────────────
 
 def test_atomic_write_uses_random_temp_in_same_dir(isolated, monkeypatch):
-    """写盘走同目录 `mkstemp` 随机名 + `os.replace`，**不是**固定 `<name>.tmp`。"""
+    """写盘走同目录 `mkstemp` 随机名 + `os.replace`，**不是**固定 `<name>.tmp`。
+
+    v1.11.2：加密落盘改由 `local_crypto.write_json` 的原子写实现（同样随机临时名）。
+    """
+    from src.utils import local_crypto
+
     seen: dict[str, str] = {}
     real_replace = os.replace
 
@@ -178,7 +188,7 @@ def test_atomic_write_uses_random_temp_in_same_dir(isolated, monkeypatch):
         seen["src"], seen["dst"] = str(src), str(dst)
         real_replace(src, dst)
 
-    monkeypatch.setattr(editor_service, "_os_replace", spy)
+    monkeypatch.setattr(local_crypto.os, "replace", spy)
     file_assoc_service.set(["log"])
 
     assert seen["dst"] == str(isolated.config)
@@ -186,24 +196,28 @@ def test_atomic_write_uses_random_temp_in_same_dir(isolated, monkeypatch):
     temp_name = os.path.basename(seen["src"])
     assert temp_name != f"{isolated.config.name}.tmp"      # 固定名是被禁的旧写法
     assert "jflove-" in temp_name and temp_name.endswith(".tmp")
-    # 目录里只剩正式文件，没有临时残留
-    assert [p.name for p in isolated.storage.iterdir()] == [isolated.config.name]
+    # 目录里只剩正式文件（`.local-dek` 是密钥兜底文件，不属于写盘残留）
+    leftovers = [p.name for p in isolated.storage.iterdir() if not p.name.startswith(".")]
+    assert leftovers == [isolated.config.name]
 
 
 def test_write_failure_keeps_old_content_and_cleans_temp(isolated, monkeypatch):
     """写失败：旧内容逐字节不变、不留临时文件（AC-41 ④ 的同类口径）。"""
+    from src.utils import local_crypto
+
     file_assoc_service.set(["log"])
     before = isolated.config.read_bytes()
 
     def boom(*_args, **_kwargs):
         raise OSError("模拟 fsync 失败")
 
-    monkeypatch.setattr(editor_service.os, "fsync", boom)
+    monkeypatch.setattr(local_crypto.os, "fsync", boom)
     with pytest.raises(OSError):
         file_assoc_service.set(["json"])
 
     assert isolated.config.read_bytes() == before
-    assert [p.name for p in isolated.storage.iterdir()] == [isolated.config.name]
+    leftovers = [p.name for p in isolated.storage.iterdir() if not p.name.startswith(".")]
+    assert leftovers == [isolated.config.name]
 
 
 def test_corrupt_config_is_not_fatal(isolated):

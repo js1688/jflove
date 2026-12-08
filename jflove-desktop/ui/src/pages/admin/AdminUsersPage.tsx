@@ -13,6 +13,7 @@ import {
   IconButton,
   ListSkeleton,
   Modal,
+  Switch,
   toast,
   type IconName,
 } from '../../components/ui';
@@ -44,6 +45,8 @@ export function AdminUsersPage() {
   const [newPassword, setNewPassword] = useState('');
 
   const [deleteUser, setDeleteUser] = useState<User | null>(null);
+  // v1.11.2：重置目标用户的两步验证（二次确认后清空该用户 TOTP）
+  const [resetTotpUser, setResetTotpUser] = useState<User | null>(null);
 
   const loadUsers = async () => {
     setLoading(true);
@@ -126,6 +129,44 @@ export function AdminUsersPage() {
     await loadUsers();
   };
 
+  /**
+   * 强制 / 取消强制某个用户启用两步验证（v1.11.2 FR-2）。
+   *
+   * 清除该用户 TOTP 配置属于破坏性操作，走独立确认弹窗（见文件末尾的 ConfirmDialog）。
+   */
+  const handleToggleTotpRequired = async (user: User) => {
+    const next = !user.totp_required;
+    try {
+      await userService.setUserTotpRequired(user.id, next);
+    } catch (e) {
+      reportError(e, next ? '强制两步验证失败' : '取消强制两步验证失败');
+      return;
+    }
+    toast.success(next ? '已强制启用两步验证' : '已取消强制两步验证',
+      next ? '该用户下次登录必须完成 TOTP 配置' : undefined);
+    await loadUsers();
+  };
+
+  const handleResetTotp = async () => {
+    if (!resetTotpUser) return;
+    try {
+      await userService.resetUserTotp(resetTotpUser.id);
+    } catch (e) {
+      reportError(e, '重置两步验证失败');
+      return;
+    }
+    setResetTotpUser(null);
+    toast.success('两步验证已重置', '该用户全部设备已下线');
+    await loadUsers();
+  };
+
+  /** 两步验证徽标（已启用 / 强制 / 未启用；旧服务端缺字段时按未启用） */
+  const totpBadge = (user: User) => {
+    if (user.totp_enabled) return <Badge tone="success" icon="checked">已启用</Badge>;
+    if (user.totp_required) return <Badge tone="warning" icon="warning">强制</Badge>;
+    return <Badge tone="neutral" icon="close">未启用</Badge>;
+  };
+
   /** 普通用户列表（设计意图：隐藏管理员行，防止管理员在 UI 上修改/删除其他管理员） */
   const normalUsers = users.filter(u => u.role !== 'admin');
 
@@ -159,6 +200,7 @@ export function AdminUsersPage() {
                       <th className="px-4 py-2.5 font-semibold">用户名</th>
                       <th className="px-4 py-2.5 font-semibold">角色</th>
                       <th className="px-4 py-2.5 font-semibold">状态</th>
+                      <th className="px-4 py-2.5 font-semibold">两步验证</th>
                       <th className="px-4 py-2.5 font-semibold">创建时间</th>
                       <th className="px-4 py-2.5 font-semibold">操作</th>
                     </tr>
@@ -188,6 +230,17 @@ export function AdminUsersPage() {
                             </Badge>
                           </button>
                         </td>
+                        <td className="px-4 py-3">
+                          {/* v1.11.2：状态徽标 + 「强制两步验证」开关（PUT /users/{id}/totp/required） */}
+                          <div className="flex items-center gap-2">
+                            {totpBadge(user)}
+                            <Switch
+                              checked={Boolean(user.totp_required)}
+                              label={`强制 ${user.username} 启用两步验证`}
+                              onChange={() => void handleToggleTotpRequired(user)}
+                            />
+                          </div>
+                        </td>
                         <td className="tabular px-4 py-3 text-[11.5px] text-subtle">
                           {user.created_at ? new Date(user.created_at).toLocaleString('zh-CN') : '-'}
                         </td>
@@ -204,6 +257,14 @@ export function AdminUsersPage() {
                             <Button
                               size="sm"
                               variant="ghost"
+                              icon="security"
+                              onClick={() => setResetTotpUser(user)}
+                            >
+                              重置两步
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
                               icon="delete"
                               className="btn-danger-ghost"
                               onClick={() => setDeleteUser(user)}
@@ -216,7 +277,7 @@ export function AdminUsersPage() {
                     ))}
                     {normalUsers.length === 0 && (
                       <tr>
-                        <td colSpan={6} className="px-4 py-2">
+                        <td colSpan={7} className="px-4 py-2">
                           <EmptyState
                             icon="users"
                             title="暂无普通用户"
@@ -252,6 +313,7 @@ export function AdminUsersPage() {
                     >
                       {user.enabled ? '启用' : '禁用'}
                     </Badge>
+                    {totpBadge(user)}
                   </div>
                 </div>
                 {/* 三点操作菜单 */}
@@ -266,7 +328,7 @@ export function AdminUsersPage() {
                   {menuUserId === user.id && (
                     <>
                       <div className="fixed inset-0 z-10" onClick={() => setMenuUserId(null)} />
-                      <div className="card absolute top-10 right-0 z-20 w-36 rounded-lg py-1" role="menu">
+                      <div className="card absolute top-10 right-0 z-20 w-48 rounded-lg py-1" role="menu">
                         <button
                           type="button"
                           role="menuitem"
@@ -284,6 +346,24 @@ export function AdminUsersPage() {
                         >
                           <Icon name={user.enabled ? 'close' : 'checked'} size="sm" />
                           {user.enabled ? '禁用账号' : '启用账号'}
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => { setMenuUserId(null); void handleToggleTotpRequired(user); }}
+                          className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] text-fg transition-colors hover:bg-hover"
+                        >
+                          <Icon name="security" size="sm" />
+                          {user.totp_required ? '取消强制两步验证' : '强制两步验证'}
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => { setMenuUserId(null); setResetTotpUser(user); }}
+                          className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] text-fg transition-colors hover:bg-hover"
+                        >
+                          <Icon name="refresh" size="sm" />
+                          重置两步验证
                         </button>
                         <button
                           type="button"
@@ -357,6 +437,19 @@ export function AdminUsersPage() {
             className="input"
           />
         </UserFormDialog>
+      )}
+
+      {/* 重置两步验证确认（v1.11.2 FR-2：破坏性操作二次确认） */}
+      {resetTotpUser && (
+        <ConfirmDialog
+          title="重置两步验证"
+          message={`确定要重置用户「${resetTotpUser.username}」的两步验证吗？`
+            + '该用户全部设备将下线，需要重新登录并重新绑定认证器。'}
+          confirmLabel="重置"
+          danger
+          onConfirm={() => void handleResetTotp()}
+          onCancel={() => setResetTotpUser(null)}
+        />
       )}
 
       {/* 删除确认 */}

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../config/design_tokens.dart';
 import '../../models/user.dart';
 import '../../providers/admin_provider.dart';
+import '../../utils/exception.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/error_state.dart';
@@ -101,8 +102,12 @@ class AdminUsersPage extends ConsumerWidget {
                   ),
                 ),
                 SizedBox(height: t.s1),
-                // 角色与启用状态用徽标表达（替代原先的彩色/纯文本拼接）
-                Row(
+                // 角色 / 启用 / 两步验证用徽标表达。
+                // 用 Wrap 而不是 Row：三个徽标在窄屏（360dp）会溢出，
+                // 换行比裁掉「强制」这类安全状态更安全。
+                Wrap(
+                  spacing: t.s2,
+                  runSpacing: t.s1,
                   children: [
                     AppBadge(
                       user.role == 'admin' ? '管理员' : '普通用户',
@@ -110,7 +115,6 @@ class AdminUsersPage extends ConsumerWidget {
                           ? BadgeTone.brand
                           : BadgeTone.neutral,
                     ),
-                    SizedBox(width: t.s2),
                     AppBadge(
                       user.enabled ? '启用' : '禁用',
                       tone: user.enabled ? BadgeTone.success : BadgeTone.neutral,
@@ -118,6 +122,7 @@ class AdminUsersPage extends ConsumerWidget {
                           ? Icons.check_circle_outline_rounded
                           : Icons.block_rounded,
                     ),
+                    _TotpBadge(user: user),
                   ],
                 ),
               ],
@@ -130,6 +135,10 @@ class AdminUsersPage extends ConsumerWidget {
                 _changePassword(context, ref, user);
               } else if (action == 'toggle') {
                 _toggleEnabled(context, ref, user);
+              } else if (action == 'totp-required') {
+                _toggleTotpRequired(context, ref, user);
+              } else if (action == 'totp-reset') {
+                _resetUserTotp(context, ref, user);
               } else if (action == 'delete') {
                 _deleteUser(context, ref, user);
               }
@@ -149,6 +158,33 @@ class AdminUsersPage extends ConsumerWidget {
                     user.enabled ? Icons.block_rounded : Icons.check_circle,
                   ),
                   title: Text(user.enabled ? '禁用' : '启用'),
+                ),
+              ),
+              // v1.11.2：管理员 TOTP 管控（强制开关 / 重置）
+              PopupMenuItem(
+                value: 'totp-required',
+                child: ListTile(
+                  leading: Icon(
+                    user.totpRequired
+                        ? Icons.gpp_good_outlined
+                        : Icons.gpp_maybe_outlined,
+                  ),
+                  title: Text(
+                    user.totpRequired ? '取消强制两步验证' : '强制两步验证',
+                  ),
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'totp-reset',
+                child: ListTile(
+                  leading: Icon(
+                    Icons.restart_alt_rounded,
+                    color: AppTokens.danger500,
+                  ),
+                  title: Text(
+                    '重置两步验证',
+                    style: TextStyle(color: AppTokens.danger500),
+                  ),
                 ),
               ),
               const PopupMenuItem(
@@ -280,6 +316,93 @@ class AdminUsersPage extends ConsumerWidget {
         });
   }
 
+  /// v1.11.2：切换「强制两步验证」开关。
+  ///
+  /// 开启后该用户下次登录必须先完成 TOTP 配置；关闭后不再强制。
+  /// 对应服务端：`PUT /api/v1/users/{id}/totp/required`（`_require_admin`）。
+  Future<void> _toggleTotpRequired(
+    BuildContext context,
+    WidgetRef ref,
+    User user,
+  ) async {
+    final target = !user.totpRequired;
+    try {
+      await ref.read(userServiceProvider).setUserTotpRequired(user.id, target);
+      // 服务端已更新，重新拉列表（本地不做乐观更新，避免与真实状态漂移）
+      ref.invalidate(userListProvider);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            target
+                ? '已强制「${user.username}」启用两步验证'
+                : '已取消「${user.username}」的两步验证强制',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('操作失败: ${userFacingError(e, fallback: '请稍后重试')}'),
+        ),
+      );
+    }
+  }
+
+  /// v1.11.2：管理员重置目标用户的两步验证（二次确认）。
+  ///
+  /// 重置会清除该用户的 TOTP 密钥与恢复码，并让其全部设备下线；
+  /// 若该用户被强制开启，重置后仍需重新配置（服务端语义）。
+  Future<void> _resetUserTotp(
+    BuildContext context,
+    WidgetRef ref,
+    User user,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('重置两步验证'),
+        content: Text(
+          '将清除用户「${user.username}」的两步验证配置，'
+          '该用户全部设备会立即下线，需要重新登录'
+          '${user.totpRequired ? '并重新配置两步验证' : ''}。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTokens.danger500,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('确认重置'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await ref.read(userServiceProvider).resetUserTotp(user.id);
+      ref.invalidate(userListProvider);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('已重置「${user.username}」的两步验证，其全部设备已下线'),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('重置失败: ${userFacingError(e, fallback: '请稍后重试')}'),
+        ),
+      );
+    }
+  }
+
   void _deleteUser(BuildContext context, WidgetRef ref, User user) {
     showDialog(
       context: context,
@@ -313,6 +436,44 @@ class AdminUsersPage extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 两步验证徽标（v1.11.2）
+///
+/// 三态：
+/// - `已启用`（success）
+/// - `强制·未配置`（warning）——被管理员强制但用户还没配完，属「待处理」状态
+/// - `未启用两步验证`（neutral）
+///
+/// 数据来自 `GET /users` 的 `totp_enabled` / `totp_required`（缺省 false，
+/// 见 `lib/models/user.dart`）。
+class _TotpBadge extends StatelessWidget {
+  const _TotpBadge({required this.user});
+
+  final User user;
+
+  @override
+  Widget build(BuildContext context) {
+    if (user.totpEnabled) {
+      return const AppBadge(
+        '两步验证已启用',
+        tone: BadgeTone.success,
+        icon: Icons.verified_user_outlined,
+      );
+    }
+    if (user.totpRequired) {
+      return const AppBadge(
+        '强制·未配置',
+        tone: BadgeTone.warning,
+        icon: Icons.gpp_maybe_outlined,
+      );
+    }
+    return const AppBadge(
+      '未启用两步验证',
+      tone: BadgeTone.neutral,
+      icon: Icons.gpp_bad_outlined,
     );
   }
 }

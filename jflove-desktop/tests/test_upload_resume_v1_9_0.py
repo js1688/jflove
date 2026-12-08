@@ -40,6 +40,12 @@ def _isolate(monkeypatch, tmp_path):
     monkeypatch.setattr(
         file_service, "_RESUME_FILE", str(tmp_path / "upload_resume.json"),
     )
+    # v1.11.2：续传记录改为加密落盘；DEK 兜底文件也指向临时目录
+    from src.config import settings
+    from src.utils import local_crypto
+
+    monkeypatch.setattr(settings, "LOCAL_STORAGE_DIR", str(tmp_path))
+    local_crypto.reset_dek_cache()
 
 
 def _install_backend(

@@ -3,10 +3,17 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { serverHistoryService, normalizeServerUrl } from '../../src/services/server-history-service';
+import {
+  serverHistoryService,
+  normalizeServerUrl,
+  resetServerHistoryCache,
+} from '../../src/services/server-history-service';
 
 describe('server-history-service 服务端地址历史', () => {
   beforeEach(() => {
+    // v1.11.2：历史地址改为「内存缓存 + 异步加密落盘」，
+    // 只清 localStorage 不会清掉模块内存缓存 → 用例之间会串数据。
+    resetServerHistoryCache();
     localStorage.clear();
   });
 

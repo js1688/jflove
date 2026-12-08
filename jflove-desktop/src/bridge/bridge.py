@@ -280,6 +280,30 @@ def _h_auth_logout(_p: dict) -> dict:
     return _session_view()
 
 
+def _h_security_local_encryption_status(_p: dict) -> dict:
+    """
+    `security.localEncryptionStatus`（**工作线程**）—— 本地存储加密状态。
+
+    只读扫描 `storage/**/*.json`（排除 `scratch/` 与 `*.migrated`），返回
+    文件清单 / 明文数 / DEK 来源 / 存储路径。**不返回任何密钥内容**（宪法 §9.6）。
+    """
+    from src.utils import local_crypto
+
+    return local_crypto.storage_encryption_report()
+
+
+def _h_security_local_encryption_self_test(_p: dict) -> dict:
+    """
+    `security.localEncryptionSelfTest`（**工作线程**）—— 本地加密自检。
+
+    在临时目录做一次「加密 → 解密」往返，并附带真实 storage 目录的扫描结果。
+    临时文件用完即删，不落任何密钥或业务数据。
+    """
+    from src.utils import local_crypto
+
+    return local_crypto.self_test()
+
+
 def _h_demo_progress(p: dict) -> dict:
     """
     事件推送演示：在工作线程里持续发事件，最后返回汇总。
@@ -315,6 +339,11 @@ WHITELIST: dict[str, dict[str, Callable[[dict], Any]]] = {
         # v1.11.0 认证体系 v2.0：两步验证
         "totp_verify": _h_auth_totp_verify,
         "totp_setup": _h_auth_totp_setup,
+    },
+    # 本地存储加密状态（v1.11.2）：只读磁盘扫描 + 临时文件自检，不碰 /api/v1
+    "security": {
+        "localEncryptionStatus": _h_security_local_encryption_status,
+        "localEncryptionSelfTest": _h_security_local_encryption_self_test,
     },
     "demo": {"progress": _h_demo_progress},
     # 文件操作 + 原生对话框（N7-a）：上传/下载/加密全部在 Python 服务层完成

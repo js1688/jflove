@@ -244,6 +244,32 @@ def main() -> int:
     from src.services.auth_service import _migrate_legacy_data
     _migrate_legacy_data()
 
+    # v1.11.2：把 storage 下遗留的明文 JSON 配置就地迁移为密文（幂等）。
+    # 失败只告警、不阻断启动 —— 加密是增强项，不能让"迁移失败"变成"应用打不开"；
+    # 状态会由设置页「本地存储加密」卡片与 `security.localEncryptionStatus` 暴露。
+    try:
+        from src.config.settings import LOCAL_STORAGE_DIR
+        from src.utils import local_crypto
+
+        # D-4：先自愈上次被中断的 DEK 切换残留（journal + *.rekey），
+        # 再迁移明文 —— 顺序不能反：未完成的切换会让正式文件打不开，
+        # 先迁移会把这些文件当"损坏"跳过
+        _heal = local_crypto._recover_rekey_leftovers(LOCAL_STORAGE_DIR)
+        if _heal["recovered"] or _heal["unrecoverable"]:
+            logger.warning(
+                "启动自愈：恢复 %d 个文件，%d 个需人工处理",
+                _heal["recovered"], _heal["unrecoverable"],
+            )
+        _migration = local_crypto.migrate_storage_files(LOCAL_STORAGE_DIR)
+        logger.info(
+            "本地存储加密迁移：%d 个文件已加密，%d 个已加密，%d 个失败",
+            len(_migration["migrated"]),
+            _migration["encrypted"],
+            len(_migration["errors"]),
+        )
+    except Exception:  # noqa: BLE001 - 迁移失败不得阻断启动
+        logger.warning("本地存储加密迁移失败（不影响启动）", exc_info=True)
+
     # 登录有效期上限（用户上次选择），供登录页作为下拉默认值
     from src.services.auth_service import load_local_session_max_seconds
     from src.utils.session import session_manager

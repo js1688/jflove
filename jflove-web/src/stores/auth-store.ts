@@ -79,6 +79,11 @@ export const useAuthStore = create<AuthState>((set) => ({
   isEncrypted: false,
 
   initFromStorage: () => {
+    // v1.11.2：服务端地址等偏好改为「内存缓存 + 加密落盘」，
+    // 模块初始化时缓存还是空的（预热发生在 main.tsx）。因此这里**总是**
+    // 重新读一次缓存，保证未登录状态下也能显示用户上次填写的地址。
+    set({ serverUrl: getServerUrl() });
+
     const token = getToken();
     const username = getPersistedUsername();
     const role = getPersistedRole();

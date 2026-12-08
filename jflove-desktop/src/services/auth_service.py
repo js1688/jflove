@@ -15,13 +15,13 @@ v1.1.5 重构：
   - 提供从旧 QSettings 的一次性数据迁移
 """
 
-import json
 import os
 import time
 
 from src.config.settings import (
     LOCAL_SESSION_TTL_DEFAULT, LOCAL_STORAGE_DIR,
 )
+from src.utils import local_crypto
 from src.utils.crypto import generate_x25519_keypair, derive_session_key
 from src.utils.http_client import http_client
 from src.utils.session import session_manager
@@ -84,60 +84,37 @@ def _read_session_file() -> dict:
     """
     从 session.json 读取持久化数据。
 
+    v1.11.2：统一走 `local_crypto.read_json` —— 密文解密；明文旧文件**就地迁移**。
+    **不再有明文降级分支**：keyring 不可用时由 `storage/.local-dek`（0600）兜底，
+    宁可让用户重新登录，也不把登录凭据明文写盘。
+
     :returns: 字典，文件不存在或损坏时返回空字典
     """
-    if not os.path.exists(_SESSION_FILE):
-        return {}
-    # v1.11.0：session.json 已改为**加密存储**（含 JWT / refresh token）。
-    # local_crypto 对明文老文件透明兼容（首次写入时自动转为密文）。
     try:
-        from src.utils import local_crypto
-
-        dek = local_crypto.get_or_create_dek()
-        return local_crypto.decrypt_file(_SESSION_FILE, dek)
-    except Exception as exc:
-        # keyring 不可用（无图形会话的 Linux）时**降级为明文**并告警，
-        # 避免"加密特性导致应用完全无法启动"。安全性降低但可用性优先。
-        logger.warning(
-            "session.json 加密读失败，降级明文读取（%s）: %s",
-            type(exc).__name__, exc,
+        data = local_crypto.read_json(_SESSION_FILE, {})
+        return data if isinstance(data, dict) else {}
+    except Exception as exc:  # noqa: BLE001 - 解密失败必须响亮但不阻塞启动
+        logger.error(
+            "session.json 解密失败（%s）：需要重新登录。若反复出现，"
+            "请检查 storage/.local-dek 与系统密钥库是否一致",
+            type(exc).__name__,
         )
-        try:
-            with open(_SESSION_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            return data if isinstance(data, dict) else {}
-        except Exception as exc2:  # noqa: BLE001
-            logger.warning("读取 session.json 失败（将以空数据继续）: %s", exc2)
-            return {}
+        return {}
 
 
 def _write_session_file(data: dict) -> None:
     """
-    将字典原子写入 session.json。
+    将字典原子写入 session.json（AES-256-GCM 信封，权限 0600）。
+
+    v1.11.2：**删除明文降级 fallback**。加密失败只记录错误日志，不再落明文。
 
     :param data: 要持久化的数据字典
     """
-    # v1.11.0：优先加密写入；keyring 不可用时降级明文（并告警）
     try:
-        from src.utils import local_crypto
-
-        dek = local_crypto.get_or_create_dek()
-        local_crypto.encrypt_file(_SESSION_FILE, data, dek)
-        return
-    except Exception as exc:
-        logger.warning(
-            "session.json 加密写失败，降级明文写入（%s）: %s",
-            type(exc).__name__, exc,
-        )
-
-    try:
-        os.makedirs(os.path.dirname(_SESSION_FILE), exist_ok=True)
-        tmp = _SESSION_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, _SESSION_FILE)
-    except Exception as exc:
-        logger.warning("写入 session.json 失败: %s", exc)
+        local_crypto.write_json(_SESSION_FILE, data)
+    except Exception as exc:  # noqa: BLE001
+        # 不写明文：宁可丢失持久化（用户下次需重新登录），也不泄漏 JWT
+        logger.error("写入加密版 session.json 失败（%s）：本次会话不会持久化", type(exc).__name__)
 
 
 # ── 数据迁移（v1.1.5：从旧 QSettings / 旧文件路径迁移到用户目录） ──
@@ -275,6 +252,13 @@ def load_local_session_max_seconds() -> int:
 
 def _clear_saved_session() -> None:
     """清除 session.json 中的会话信息（保留 local_max_seconds 偏好和迁移标记）。"""
+    # v1.11.2 复核 G-5：必须用 read_json_or_none —— 它才会在解密失败时**落标记**。
+    # 早先只查 is_undecryptable()，而 _read_session_file 走 read_json 不落标记
+    # ⇒ 守卫恒为假，登出仍会把不可解的旧凭据覆盖成一份"只剩偏好"的新密文。
+    readable, _existing = local_crypto.read_json_or_none(_SESSION_FILE)
+    if not readable:
+        logger.warning("session.json 无法解密，跳过清理写入以免覆盖旧数据")
+        return
     data = _read_session_file()
     # 保留用户偏好和迁移标记
     keep_keys = {_SKEY_LOCAL_MAX_SECONDS, _MIGRATION_DONE_MARKER}
@@ -576,9 +560,20 @@ def _sync_dek_with_server() -> None:
             return
 
         if existing.get("has_dek") and existing.get("dek"):
-            # 换设备恢复：把服务端下发的 DEK 写入本机密钥库
-            local_crypto.save_dek_from_server(existing["dek"])
-            logger.info("已从服务端恢复本地 DEK（换设备场景）")
+            # **v1.11.2 第五轮复核 C 方案：本版本不执行「从服务端接管 DEK」。**
+            #
+            # 为什么暂时关闭：`save_dek_from_server` 会重加密 storage 下所有配置，
+            # 属于**不可逆写路径**。该路径在四轮独立复核里反复暴露原子性/回滚缺陷
+            # （S-1/S-2 → G-1/G-2 → D-5 → R-2 → F-1/F-2），根因是「换钥 + 全量重写」
+            # 这一设计本身对断电/部分失败极其敏感。
+            #
+            # 因此本版本：**只上传本机 DEK（保留换机恢复所需的备份），不自动接管服务端 DEK**。
+            # 真正的换机恢复留到下个版本，用「显式用户操作 + 可回滚事务」重做。
+            # 这样即便服务端已有一把 DEK，也不会在本机静默换钥 —— 数据始终用本机现有钥可解。
+            logger.info(
+                "服务端已有 DEK；本版本不自动接管（避免不可逆换钥），"
+                "本地继续使用当前密钥"
+            )
             return
 
         if existing.get("has_dek"):
@@ -592,8 +587,12 @@ def _sync_dek_with_server() -> None:
         )
         logger.info("本地 DEK 已同步到服务端（用于换设备恢复）")
     except Exception as e:  # noqa: BLE001
-        # 不阻断登录；只在日志留线索
-        logger.warning("本地 DEK 同步失败（不影响本次登录）: %s", type(e).__name__)
+        # 不阻断登录；但**必须保留完整原因**——`save_dek_from_server` 会区分
+        # 「已回滚（数据仍可解）」与「回滚未完全成功（可能不可解）」，
+        # 只打 type(e).__name__ 会把后者吞成 "RuntimeError"（复核 G-4）。
+        logger.error(
+            "本地 DEK 同步失败（本次登录可继续，但本地配置可能受影响）: %s", e,
+        )
 
 
 def verify_totp(challenge_token: str, code: str) -> None:

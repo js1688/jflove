@@ -33,6 +33,7 @@ from src.config.settings import (
     DOWNLOAD_PART_TTL_SECONDS,
     LOCAL_STORAGE_DIR,
 )
+from src.utils import local_crypto
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -113,24 +114,21 @@ def _resume_key(disk_id: int, rel_dir: str, filename: str, file_size: int,
 
 
 def _load_resume() -> dict:
-    """读取断点续传记录（损坏 / 不存在时返回空表）"""
-    try:
-        with open(_RESUME_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
+    """读取断点续传记录（损坏 / 不存在时返回空表；v1.11.2：加密读写 helper）"""
+    # v1.11.2 审查 M-8：解不开时按「无续传记录」继续，但写操作会被守卫拒绝
+    ok, data = local_crypto.read_json_or_none(_RESUME_FILE)
+    if not ok:
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _save_resume(data: dict) -> None:
-    """原子写入断点续传记录（失败只告警，不影响上传）"""
+    """原子写入断点续传记录（AES-256-GCM 加密信封；失败只告警，不影响上传）"""
     try:
-        os.makedirs(os.path.dirname(_RESUME_FILE), exist_ok=True)
-        tmp = _RESUME_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False)
-        os.replace(tmp, _RESUME_FILE)
-    except OSError as e:
+        # 续传记录是尽力而为：被守卫拒绝（旧数据不可解）时只记日志，不中断上传
+        if not local_crypto.write_json_guarded(_RESUME_FILE, data):
+            logger.warning("断点续传记录因旧数据不可解密而跳过写入（不影响上传）")
+    except Exception as e:  # noqa: BLE001 - 续传记录是尽力而为，不能中断上传
         logger.warning("保存断点续传记录失败：%s", type(e).__name__)
 
 

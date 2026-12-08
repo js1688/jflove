@@ -108,6 +108,10 @@ class SessionManager {
   /// 清除认证相关字段，但保留服务器历史与 TTL 偏好。
   Future<void> clear() async {
     token = '';
+    // v1.11.2：refresh token 也是**凭据**（能换一对新 access token），
+    // 改密 / 重置 TOTP / 登出后必须一并清掉，否则 Keystore 里会长期残留
+    // 一个（服务端已吊销但本地仍存在的）刷新令牌。
+    refreshToken = '';
     userId = null;
     username = '';
     role = '';
@@ -119,6 +123,7 @@ class SessionManager {
 
     // 清除安全存储中的认证字段，保留服务器历史与 TTL 偏好
     await _storage.delete(key: 'token');
+    await _storage.delete(key: 'refreshToken');
     await _storage.delete(key: 'userId');
     await _storage.delete(key: 'username');
     await _storage.delete(key: 'role');

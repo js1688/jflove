@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { useAuthStore } from './stores/auth-store';
+import { hydrateSettingsFromStorage } from './stores/settings-store';
 import { resyncSession } from './utils/http-client';
 import { hydrateSecretsFromStorage } from './utils/session';
 import './index.css';
@@ -12,20 +13,24 @@ if (!rootEl) throw new Error('未找到 #root 元素');
 const root = rootEl as HTMLElement;
 
 /**
- * 启动引导（认证体系 v2.0，v1.11.0）
+ * 启动引导（认证体系 v2.0，v1.11.0；v1.11.2 扩为「全量预热 + 旧明文迁移」）
  *
  * ⚠ **顺序至关重要**：
- *   1. 先从加密存储解密凭据到内存（`hydrateSecretsFromStorage`）；
- *   2. 再 `initFromStorage()` 恢复登录态 —— 它会调 `getToken()`，
- *      而 `getToken()` 读的是**内存缓存**。
- * 若顺序颠倒，首帧会读到空 token → 误判未登录 → 跳到登录页
- * （用户看到"明明登录过却要重新登录"）。
+ *   1. 先 `await hydrateSecretsFromStorage()` —— 它做两件事：
+ *      ① 把旧明文 `jflove_*` 条目迁移成加密信封（幂等，见 local-crypto
+ *      `migrateLocalStorage()`）；② 解密**全部**会话键（token / refresh /
+ *      用户名 / 角色 / 用户 ID / 服务器地址 / 过期时间 / 登录有效期 /
+ *      笔记目录）与服务器地址历史到内存缓存。
+ *   2. 再 `initFromStorage()` 恢复登录态 —— 它调 `getToken()` 等同步 getter，
+ *      读的是**内存缓存**；顺序颠倒会误判未登录、跳到登录页。
+ *   3. 密码等其他偏好 store（settings-store）的初值也在模块加载时取过，
+ *      这里回填一次真实值。
  *
  * 加密存储是异步的（IndexedDB 取 DEK + ChaCha20 解密），因此整体是 async；
  * 渲染放在它之后，避免用假的未登录态渲染第一帧。
  */
 async function bootstrap(): Promise<void> {
-  // 解密凭据到内存。
+  // 解密凭据到内存（含旧明文迁移）。
   // ⚠ **不要**在这里 `.catch(() => {})` 静默吞掉异常 —— 那会让
   // 「加密改造导致登录态恢复失败」完全无声（用户只看到要重新登录，
   // 开发者也拿不到任何线索）。失败时明确告警，但仍继续启动
@@ -39,6 +44,8 @@ async function bootstrap(): Promise<void> {
   // 从存储恢复登录态（token / 用户信息；session_key 不持久化，
   // 需要重新密钥交换，由 http-client 在 401 时自动触发）
   useAuthStore.getState().initFromStorage();
+  // 回填设置项（笔记目录 / 登录有效期）—— 它们的初值是在预热前取的
+  hydrateSettingsFromStorage();
 
   // 免登录恢复后预建立加密会话（session_key 不持久化）。
   // 复用 http-client 的单飞 resyncSession，与请求时的惰性建立共用同一锁，

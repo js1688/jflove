@@ -636,6 +636,27 @@ jflove-desktop/
 
 ---
 
+## 本地存储加密与账号安全（v1.11.2）
+
+- **本地存储全量加密**：`storage/**/*.json` 配置统一经 `src/utils/local_crypto.py` 读写，
+  以 AES-256-GCM 信封落盘（`{"v":1,"nonce":...,"ciphertext":...}`，敏感文件权限 0600）。
+  工作区与排除项：`storage/scratch/**`（草稿，v1.6 需求明确明文 + 清空入口）、
+  `storage/jflove-local.db`（SQLite 索引）、`*.migrated` 标记。
+- **密钥来源**：优先操作系统密钥库（`keyring`：DPAPI / Keychain / Secret Service）；
+  不可用时用 `storage/.local-dek`（0600）兜底 —— **仍然加密，不退化明文**。
+  解密时依次尝试 keyring 与本地密钥文件（兼容历史数据与换机恢复）。
+- **启动自动迁移**：`src/main.py` 在旧数据迁移后调用
+  `migrate_storage_files(LOCAL_STORAGE_DIR)`，把遗留明文 JSON 就地转密文（幂等，失败只告警）。
+- **状态可验证**：设置页「账号」→「本地存储加密」展示算法 / 密钥来源 / 已加密文件数 /
+  明文数 / 存储路径，并可「重新检测」；数据源是桥 `security.localEncryptionStatus`，
+  另有 `security.localEncryptionSelfTest` 做临时文件加解密自检。
+- **账号安全**：设置页「账号」内提供自助修改密码、开启两步验证（二维码 + Base32 密钥 →
+  6 位验证码 → 8 个一次性恢复码）与重置（当前密码 + 全部设备下线警示）；
+  改密 / 重置成功后客户端清会话并回登录页。管理员在「用户管理」页可查看每个普通用户的
+  两步验证状态、切换「强制两步验证」、重置目标用户 TOTP。
+
+---
+
 ## 用户数据目录
 
 v1.1.5+，所有持久化数据统一保存在用户数据目录：
@@ -651,17 +672,26 @@ v1.1.5+，所有持久化数据统一保存在用户数据目录：
 ```
 JFLove/
 ├── storage/
-│   ├── session.json            # 会话信息（token、server_url、username 等）
-│   ├── server_history.json     # 服务端地址历史（最近 10 条）
-│   ├── sync_configs.json       # 旧同步配置（过渡期保留，首次挂载时自动迁移）
-│   ├── mounts.json             # 挂载点配置（按账号隔离：mounts_{username}.json）
-│   └── mount_index.db          # 挂载点本地索引（SQLite）
+│   ├── session.json            # 会话信息（token、refresh token、server_url…，AES-256-GCM 密文）
+│   ├── server_history.json     # 服务端地址历史（最近 10 条，密文）
+│   ├── sync_configs_*.json     # 同步配置（按账号隔离，密文）
+│   ├── mounts_*.json           # 挂载点配置（按账号隔离，密文）
+│   ├── upload_resume.json      # 上传断点续传记录（密文）
+│   ├── file_assoc.json         # 文件关联勾选偏好（密文）
+│   ├── shortcuts.json          # 编辑器快捷键偏好（密文）
+│   ├── .local-dek              # keyring 不可用时的兜底 DEK（0600，仅密文密钥）
+│   ├── mounts_*.json.migrated  # 挂载迁移标记（空文件，不参与加密）
+│   ├── mount_index.db          # 挂载点本地索引（SQLite，不参与加密）
+│   ├── jflove-local.db         # 本地索引（SQLite，不参与加密）
+│   └── scratch/                # 编辑器草稿（明文，v1.6 需求；不参与加密）
 └── logs/
     ├── app.log                 # INFO 及以上级别日志
     └── error.log               # ERROR 级别日志
 ```
 
-> **安全说明**：`sync_configs.json` / `mounts_*.json` 仅存配置元数据（不存 token / session_key / 密码）；`mount_index.db` 只存远端文件路径/大小/mtime，不存文件内容。`session.json` 不存储 session_key 或密码。
+> **安全说明**：`storage/**/*.json` 自 v1.11.2 起整体以 AES-256-GCM 信封落盘，磁盘上不出现
+> JWT / refresh token / 密码明文；`session.json` 仍不存储 session_key 或密码。
+> `scratch/**`（草稿）与本地 SQLite 索引按需求决策**不加密**，界面「本地存储加密」卡片有显式说明。
 
 ---
 

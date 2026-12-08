@@ -95,7 +95,18 @@ description: "测试工程师，负责编写并维护自动化测试，输出测
 8. **Windows 真机边界**：KVM 虚拟机是真 Windows，覆盖安装器/卸载项/快捷方式/文件关联/端到端加解密；
    **不覆盖**真实 GPU 渲染与硬件解码、真机低配性能、第三方杀软策略、多显示器与真实 DPI ——
    这些不写“通过”，写“未覆盖（原因）”。
-9. **MCP 说明**：`.mcp.json` 是 VS Code 格式，DSH 未加载；默认走 `scripts/verify/` 的 CLI，
+9. **靶机用完必须优雅关闭（硬约束，不是建议）**：
+   - **谁起谁关**：自己 `vm-win.sh up` / `vm-win.sh start` 起的 VM，验证结束（成功、失败、Ctrl-C 都算）
+     必须跑 `scripts/verify/vm-win.sh down`。**不得**以「等下还要用」为由留着占用 8G 内存 + 6 vCPU。
+   - **优雅 ≠ 断电**：`down` 内部先 ACPI `shutdown`（Windows 正常落盘），超时才 `destroy`；
+     **禁止**手写 `virsh destroy` / `kill -9` / 删 qcow2 当首选，**禁止** `undefine`（域要留着重启）。
+   - **三项自检全绿才算关闭完成**（`down` 会自己打出来，报告可直接引用）：
+     `自检① 域状态：已关闭` + `自检② qemu 进程：无残留` + `自检③ 磁盘：qemu-img check 通过`。
+     `down` 退出码非 0 ⇒ 靶机没释放干净，**先排查再跑下一轮**，不得直接写报告。
+   - **`run_all.sh --ends all` 已自带收尾**（EXIT 时调 `down`）；只有显式 `--keep-vm` / `JF_WIN_KEEP=1`
+     才保留，此时终端会大声提示仍在占用 —— 见到该提示必须自己补一次 `down`。
+   - 报告「验证证据」表若引用了 Windows 端，**同一份报告里必须体现已释放**（贴 `down` 的三行自检输出）。
+10. **MCP 说明**：`.mcp.json` 是 VS Code 格式，DSH 未加载；默认走 `scripts/verify/` 的 CLI，
    MCP 仅 VS Code 可选（L55）。
 
 ## 报告证据门禁（强制）

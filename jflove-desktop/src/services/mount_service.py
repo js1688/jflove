@@ -10,13 +10,13 @@
 
 from __future__ import annotations
 
-import json
 import os
 import uuid
 from datetime import datetime, timezone
 
 from src.config.settings import LOCAL_STORAGE_DIR
 from src.services import sync_service
+from src.utils import local_crypto
 from src.utils.logger import get_logger
 from src.utils.session import session_manager
 
@@ -36,27 +36,21 @@ def _migration_marker() -> str:
 
 
 def _read() -> list[dict]:
-    """读取挂载点列表；文件不存在或损坏时返回空列表"""
+    """读取挂载点列表；文件不存在或损坏时返回空列表（v1.11.2：加密读写 helper）"""
     path = _mounts_path()
-    if not os.path.exists(path):
+    # v1.11.2 审查 M-8：解不开时标记为不可写，不能当成「没有挂载点」后覆盖
+    ok, data = local_crypto.read_json_or_none(path)
+    if not ok:
         return []
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return data.get("mounts", []) if isinstance(data, dict) else []
-    except Exception as e:  # noqa: BLE001
-        logger.warning("读取挂载点配置失败：%s", type(e).__name__)
-        return []
+    return data.get("mounts", []) if isinstance(data, dict) else []
 
 
 def _write(mounts: list[dict]) -> None:
-    """原子写入挂载点列表"""
-    path = _mounts_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"mounts": mounts}, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
+    """原子写入挂载点列表（AES-256-GCM 加密信封 + 0600）"""
+    if not local_crypto.write_json_guarded(_mounts_path(), {"mounts": mounts}):
+        raise ValueError(
+            "本地挂载点配置无法解密，为避免覆盖旧数据已停止写入"
+        )
 
 
 def _migrate_if_needed(mounts: list[dict]) -> list[dict]:

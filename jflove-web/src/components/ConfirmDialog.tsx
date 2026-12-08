@@ -5,6 +5,8 @@ interface ConfirmDialogProps {
   message: string;
   confirmLabel?: string;
   danger?: boolean;
+  /** v1.11.2：请求进行中时禁用按钮并显示旋转图标（重置 TOTP 等异步操作） */
+  loading?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -22,6 +24,7 @@ export function ConfirmDialog({
   message,
   confirmLabel = '确认',
   danger = false,
+  loading = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -31,6 +34,7 @@ export function ConfirmDialog({
       message={message}
       confirmLabel={confirmLabel}
       danger={danger}
+      loading={loading}
       onConfirm={onConfirm}
       onCancel={onCancel}
     />

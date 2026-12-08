@@ -17,22 +17,47 @@ logger = get_logger(__name__)
 
 async def list_users(db: aiosqlite.Connection) -> list[dict]:
     """
-    获取所有用户列表（不含密码哈希）。
+    获取所有用户列表（不含密码哈希），并随列表返回每个用户的 TOTP 状态。
+
+    TOTP 字段随列表一次返回（v1.11.2 设计 §2.1）：管理端「用户管理」页要展示
+    「已启用 / 未启用 / 强制启用」，若逐行再调 `get_totp_status` 就是 N+1 次查询。
+
+    口径与 `get_totp_status` 保持一致：
+      - `totp_required` 对**管理员账号恒为 True**（管理员恒强制，库里不单独置位）；
+      - 普通用户取库值。
+    客户端列表会过滤掉管理员行（`role !== 'admin'`），这里仍按真实数据返回。
+
+    老库兼容：`totp_*` 列是 `init_db()` 用 `ALTER TABLE ADD COLUMN` 后补的，
+    尚未迁移的目标库里行对象没有这些键。因此用 `r.keys()` 判断列是否存在，
+    缺失时按「未启用 / 未强制 / 无配置时间」兜底，**列表接口不因缺列 500**
+    （与 `reset_totp` / `get_totp_status` 的写法同源）。
 
     :param db: 数据库连接
-    :returns: 用户信息列表，每项含 id、username、role、enabled、created_at
+    :returns: 用户信息列表，每项含 id、username、role、enabled、created_at、
+        totp_enabled、totp_required、totp_confirmed_at
     """
     rows = await user_repository.list_all(db)
-    return [
-        {
-            "id": r["id"],
-            "username": r["username"],
-            "role": r["role"],
-            "enabled": bool(r["enabled"]),
-            "created_at": r["created_at"],
-        }
-        for r in rows
-    ]
+    users: list[dict] = []
+    for r in rows:
+        keys = r.keys()
+        # 老库缺列兜底：列不存在时按"未配置"的默认值返回，不能让整张列表失败。
+        totp_enabled = bool(r["totp_enabled"]) if "totp_enabled" in keys else False
+        totp_required = bool(r["totp_required"]) if "totp_required" in keys else False
+        totp_confirmed_at = r["totp_confirmed_at"] if "totp_confirmed_at" in keys else None
+        users.append(
+            {
+                "id": r["id"],
+                "username": r["username"],
+                "role": r["role"],
+                "enabled": bool(r["enabled"]),
+                "created_at": r["created_at"],
+                # 管理员恒强制两步验证（与 get_totp_status 口径一致）
+                "totp_enabled": totp_enabled,
+                "totp_required": totp_required or r["role"] == "admin",
+                "totp_confirmed_at": totp_confirmed_at,
+            }
+        )
+    return users
 
 
 async def create_user(db: aiosqlite.Connection, username: str, password: str) -> int:
@@ -73,14 +98,20 @@ async def update_password(
     """
     修改指定用户的密码。
 
+    口径（v1.11.2 审查 M-7）：管理员**不能通过本接口改另一个管理员的密码** ——
+    否则任一管理员可静默接管他人账号，而 `set_enabled` / `delete_user` 早已禁止
+    操作管理员，三者必须对称。管理员改**自己**的密码走 `/users/me/password`（验原密码）。
+
     :param db: 数据库连接
     :param user_id: 目标用户 ID
     :param new_password: 新明文密码，内部重新 bcrypt 哈希
-    :raises ValueError: 用户不存在
+    :raises ValueError: 用户不存在 / 目标为管理员账号 / 密码不合规
     """
     user = await user_repository.find_by_id(db, user_id)
     if not user:
         raise ValueError("用户不存在")
+    if user["role"] == "admin":
+        raise ValueError("不能修改管理员账号的密码；请由该管理员本人自助修改")
     validate_password(new_password, username=user["username"])
     password_hash = bcrypt.hashpw(new_password.encode(), bcrypt.gensalt()).decode()
     await user_repository.update_password(db, user_id, password_hash)
@@ -142,9 +173,15 @@ async def delete_user(db: aiosqlite.Connection, user_id: int) -> None:
 # ── 认证体系 v2.0（v1.11.0）：TOTP 管理与自助改密 ────────────────────
 
 
-async def reset_totp(db: aiosqlite.Connection, user_id: int) -> dict:
+async def reset_totp(
+    db: aiosqlite.Connection, user_id: int, *, allow_admin_target: bool = False
+) -> dict:
     """
-    重置指定用户的 TOTP 配置（管理员对普通用户 / 管理员对自身）。
+    重置指定用户的 TOTP 配置（管理员对普通用户 / 用户对自身）。
+
+    口径（v1.11.2 审查 M-7）：默认**拒绝目标为管理员** —— 否则任一管理员可清掉
+    另一管理员的 TOTP，配合已知密码即可绕过两步验证。管理员重置**自己**时由
+    自助接口传 `allow_admin_target=True`（且必须先验当前密码）。
 
     重置后：
       - `totp_secret` / 恢复码清空，`totp_enabled` 置 0；
@@ -161,6 +198,8 @@ async def reset_totp(db: aiosqlite.Connection, user_id: int) -> dict:
     user = await user_repository.find_by_id(db, user_id)
     if not user:
         raise ValueError("用户不存在")
+    if user["role"] == "admin" and not allow_admin_target:
+        raise ValueError("不能重置其他管理员的两次验证；请由该管理员本人自助重置")
     keys = user.keys()
     was_enabled = bool(user["totp_enabled"]) if "totp_enabled" in keys else False
     still_required = bool(user["totp_required"]) if "totp_required" in keys else False

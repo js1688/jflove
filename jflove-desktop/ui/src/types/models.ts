@@ -12,6 +12,15 @@ export interface User {
   role: 'admin' | 'user';
   enabled: boolean;
   created_at: string;
+  /**
+   * v1.11.2：两步验证状态（`GET /api/v1/users` 新增字段）。
+   * 旧服务端不返回时按「未启用」展示（可选字段 = 兼容缺字段）。
+   */
+  totp_enabled?: boolean;
+  /** 是否被管理员强制启用 */
+  totp_required?: boolean;
+  /** 首次配置完成时间（ISO 字符串），未启用为 null */
+  totp_confirmed_at?: string | null;
 }
 
 // ── 认证 ──

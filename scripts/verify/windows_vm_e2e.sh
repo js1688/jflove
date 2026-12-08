@@ -47,12 +47,25 @@ bad()  { printf '[win-e2e] ❌ %s\n' "$*" >&2; exit 1; }
 win()  { python3 "$PY" "$@"; }
 
 cleanup() {
+    local rc=$?
     if [ "$KEEP" -eq 0 ]; then
-        printf '\n[win-e2e] 收尾：关机并确认宿主机零占用\n'
-        "$ROOT/scripts/verify/vm-win.sh" down || true
+        printf '\n[win-e2e] 收尾：优雅关机（ACPI）+ 磁盘完整性自检\n'
+        # 不用 `|| true` 吞错：释放不干净就要让退出码非 0，
+        # 否则「验证通过」会掩盖「VM 还在后台吃内存」这件事。
+        if "$ROOT/scripts/verify/vm-win.sh" down; then
+            printf '[win-e2e] 靶机已优雅释放 ✓\n'
+        else
+            printf '[win-e2e] ⚠ 靶机释放未全绿，请手工检查：scripts/verify/vm-win.sh status\n' >&2
+            rc=1
+        fi
+    else
+        printf '\n[win-e2e] ⚠ --keep：VM 保持运行，仍在占用内存/CPU。\n'
+        printf '[win-e2e]   用完务必释放：scripts/verify/vm-win.sh down\n'
     fi
+    exit "$rc"
 }
 trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 # ── 0. 起服务端 + 准备测试夹具（用户 / 磁盘 / 授权）──────────────────
 step "0/6 服务端与测试夹具"

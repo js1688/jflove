@@ -43,7 +43,13 @@ async def _require_admin(request: Request, db: aiosqlite.Connection) -> tuple:
         "请求体（加密后）字段：\n"
         "- `token`：管理员 JWT 令牌\n\n"
         "响应体（加密后）字段：\n"
-        "- `users`：用户列表，每项含 `id`、`username`、`role`、`enabled`、`created_at`"
+        "- `users`：用户列表，每项含 `id`、`username`、`role`、`enabled`、`created_at`\n"
+        "- `users[].totp_enabled`：是否已启用两步验证（bool）\n"
+        "- `users[].totp_required`：是否被强制启用（bool；管理员恒 `true`）\n"
+        "- `users[].totp_confirmed_at`：首次配置完成时间（ISO 时间字符串，未配置为 `null`）\n\n"
+        "注：TOTP 三字段随列表一次返回（v1.11.2 设计 §2.1），避免管理端逐行查询（N+1）。\n"
+        "目标库若还没有 `totp_*` 列（老库未迁移），按「未启用 / 未强制 / `null`」兜底，"
+        "接口不会因缺列失败。"
     ),
 )
 async def list_users(request: Request, db: aiosqlite.Connection = Depends(get_db)):
@@ -296,7 +302,8 @@ async def my_totp_reset(request: Request, db: aiosqlite.Connection = Depends(get
     if not row or not bcrypt.checkpw(password.encode(), row["password_hash"].encode()):
         raise HTTPException(status_code=401, detail="密码错误")
     try:
-        await user_service.reset_totp(db, user["id"])
+        # 自助重置：已经在上方校验了当前密码，允许目标是自己（含管理员）
+        await user_service.reset_totp(db, user["id"], allow_admin_target=True)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     session_id = request.headers.get("X-Session-ID", "")

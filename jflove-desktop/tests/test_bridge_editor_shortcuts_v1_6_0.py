@@ -27,8 +27,14 @@ from src.config import settings
 
 @pytest.fixture(autouse=True)
 def _isolated_settings_file(tmp_path, monkeypatch):
-    """把快捷键偏好文件指向临时目录，**绝不写真实 USER_DATA_DIR**"""
+    """把快捷键偏好文件与 storage 目录都指向临时目录，**绝不写真实 USER_DATA_DIR**"""
+    from src.utils import local_crypto
+
+    storage = tmp_path / "storage"
+    storage.mkdir(exist_ok=True)
     monkeypatch.setattr(settings, "SHORTCUTS_FILE", str(tmp_path / "shortcuts.json"))
+    monkeypatch.setattr(settings, "LOCAL_STORAGE_DIR", str(storage))
+    local_crypto.reset_dek_cache()
     return tmp_path
 
 
@@ -93,7 +99,7 @@ class Test写入与往返:
         editor_bridge._h_editor_shortcuts_save(
             {"version": 1, "bindings": {"file.open": "Ctrl+O"}}
         )
-        leftovers = [p.name for p in _isolated_settings_file.iterdir()]
+        leftovers = [p.name for p in _isolated_settings_file.iterdir() if p.is_file()]
         assert leftovers == ["shortcuts.json"], f"目录里出现了临时文件：{leftovers}"
 
     def test_中文与符号键位往返(self, _isolated_settings_file):
@@ -103,8 +109,11 @@ class Test写入与往返:
         assert loaded["bindings"]["view.toolbox"] == "Ctrl+Alt+→"
 
     def test_省略修饰键字段时不写入该键(self, _isolated_settings_file):
+        from src.utils import local_crypto
+
         editor_bridge._h_editor_shortcuts_save({"version": 1, "bindings": {}})
-        raw = json.loads((_isolated_settings_file / "shortcuts.json").read_text(encoding="utf-8"))
+        # v1.11.2：落盘是加密信封，必须经 helper 解出来看结构，不能直接 json.load
+        raw = local_crypto.read_json(str(_isolated_settings_file / "shortcuts.json"))
         assert "blockSelectModifier" not in raw
 
 
@@ -133,7 +142,7 @@ class Test写入校验:
     def test_校验失败时不落盘(self, _isolated_settings_file):
         with pytest.raises(ValueError):
             editor_bridge._h_editor_shortcuts_save({"version": "bad", "bindings": {}})
-        assert list(_isolated_settings_file.iterdir()) == []
+        assert [p for p in _isolated_settings_file.iterdir() if p.is_file()] == []
 
 
 class Test登记:

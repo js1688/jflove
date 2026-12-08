@@ -47,7 +47,7 @@ from pathlib import Path
 from typing import Any
 
 from src.config import settings
-from src.services.editor_service import atomic_write
+from src.utils import local_crypto
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -56,6 +56,17 @@ logger = get_logger(__name__)
 MANIFEST_NAME = "file-assoc.manifest.json"
 #: 勾选偏好的结构版本（§4.3：`{"version":1,"selected":[...]}`）
 CONFIG_VERSION = 1
+
+
+class _Missing:
+    """「读不出来」哨兵：区分"文件不存在"与"文件损坏"（`read_json` 返回默认值）。"""
+
+    def __deepcopy__(self, memo):  # noqa: D401 - 保持单例身份
+        return self
+
+
+#: `read_json` 的默认值哨兵（深拷贝后仍是同一对象，故可用 `is` 判定）
+_MISSING = _Missing()
 #: 平台字段取值（§7.1 #14 的 `platform`）
 PLATFORM_WIN32 = "win32"
 PLATFORM_LINUX = "linux"
@@ -169,10 +180,17 @@ def _read_selected() -> tuple[list[str], str]:
         # 默认全不勾选（D22）：首次运行不写文件，也不改变任何系统状态
         return [], ""
     try:
-        with open(path, "r", encoding="utf-8") as handle:
-            raw = json.load(handle)
+        # v1.11.2：统一走加密读写 helper（明文旧文件在读取时自动迁移为密文）
+        ok, raw = local_crypto.read_json_or_none(path)
+        if not ok:
+            return [], "文件关联勾选配置损坏或无法解密，已按「全不勾选」处理（不影响系统默认程序）。"
     except (OSError, ValueError, UnicodeDecodeError) as exc:
         logger.warning("勾选配置无法读取，按全不勾选处理（不抛）：%s", type(exc).__name__)
+        return [], "文件关联勾选配置损坏，已按「全不勾选」处理（不影响系统默认程序）。"
+
+    if raw is _MISSING:
+        # 文件存在但 JSON/密文读不出来 → 与"文件不存在"区分开，给用户可读提示
+        logger.warning("勾选配置无法解析，按全不勾选处理（不抛）")
         return [], "文件关联勾选配置损坏，已按「全不勾选」处理（不影响系统默认程序）。"
 
     if not isinstance(raw, dict) or raw.get("version") != CONFIG_VERSION:
@@ -197,10 +215,11 @@ def _write_selected(selected: list[str]) -> None:
     :raises OSError: 写盘失败（原文件保持旧内容）
     """
     path = _config_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
     payload = {"version": CONFIG_VERSION, "selected": list(selected)}
-    body = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
-    atomic_write(path, body.encode("utf-8"))
+    # v1.11.2：AES-256-GCM 加密信封 + 原子写 + 0600（不再写明文 JSON）
+    # 旧数据不可解密时拒绝覆盖（审查 M-8）
+    if not local_crypto.write_json_guarded(path, payload):
+        raise OSError("文件关联勾选配置无法解密，为避免覆盖旧数据已停止写入")
 
 
 # ── 系统登记状态（只读判定，**绝不写注册表**） ───────────────────────

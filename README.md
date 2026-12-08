@@ -287,19 +287,14 @@ docker run -d --name jflove-web -p 8080:80 --restart=always \
 
 ### 🔒 本地凭据加密
 
-- **桌面端**：`session.json` 以 AES-256-GCM 加密，数据密钥（DEK）存放于**操作系统密钥库**（Windows DPAPI / macOS Keychain / Linux Secret Service）
+- **桌面端**：storage 下**全部配置文件**（`session.json` / `server_history.json` / 同步与挂载配置等）以 AES-256-GCM 逐文件独立 nonce 加密，数据密钥（DEK）存放于**操作系统密钥库**（Windows DPAPI / macOS Keychain / Linux Secret Service）
 - **Web 端**：令牌以 ChaCha20-Poly1305 加密后存 localStorage，DEK 存 IndexedDB
 - **移动端**：令牌直接存 Android Keystore（`flutter_secure_storage`）
 - **效果**：直接读磁盘/浏览器存储只能拿到密文，**看不到明文令牌**
 - **边界说明**：该方案防的是"静态读取磁盘"，**不能**防御进程内存读取（注入 / ptrace）或 XSS —— 这类威胁需要操作系统/浏览器层防护，任何纯软件方案都无法兜底
-- **降级策略**：密钥库不可用（如无图形会话的 Linux）时降级为明文写盘并**打印告警**，不让加密特性变成"应用打不开"
-
-- **端到端加密**：所有 API 请求/响应（除明文白名单外）走 ChaCha20-Poly1305 加密信封
-- **前向保密 (PFS)**：每次会话临时密钥交换（X25519 ECDH + HKDF-SHA256），会话密钥仅存内存
-- **JWT 鉴权**：ES256 签名，通过加密 Body 传递，不走明文 `Authorization` 头
-- **文件流加密**：下载/预览按 64 KB 分片独立加密，每帧 `[4B 长度][12B nonce][密文+16B tag]`
-- **错误响应加密**：全局异常处理器（HTTPException / StarletteHTTPException / RequestValidationError / Exception 兜底）统一加密错误 detail
-- **URL 不携带业务参数**：桌面端/移动端所有业务参数在加密 body 中传递；Web 端因浏览器禁止 GET 携带 body，只读接口将加密信封放入 URL query（`?nonce=...&ciphertext=...`），**query 中仅含密文，不含任何明文业务参数**，防止 URL 泄漏
+- **密钥库不可用时仍加密**：无图形会话的 Linux 等场景下**不降级为明文**，而是把 DEK 落到 `storage/.local-dek`（权限 `0600`）继续加密；界面「设置 → 本地存储加密」会显示当前密钥来源
+- **老数据迁移**：启动时自动把历史明文文件就地转成密文信封
+- **可自查**：`scripts/verify/check_local_encryption.py` 扫描存储目录，发现任何明文凭据即**非 0 退出**（`--self-test` 反向验证脚本本身不会假通过）
 
 ---
 

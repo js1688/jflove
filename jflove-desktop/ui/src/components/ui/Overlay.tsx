@@ -101,18 +101,27 @@ export interface ModalProps {
   /** 底部操作区 */
   footer?: ReactNode;
   width?: number;
+  /**
+   * 是否允许 Esc / 点遮罩 / 右上角 × 关闭（默认 true）。
+   *
+   * v1.11.2 审查 M-9：展示**一次性恢复码**时必须 false ——
+   * 否则误按 Esc 就永久丢失恢复码（Web/移动端已同样处理）。
+   */
+  closable?: boolean;
 }
 
-export function Modal({ open, title, icon, onClose, children, footer, width = 520 }: ModalProps) {
+export function Modal({
+  open, title, icon, onClose, children, footer, width = 520, closable = true,
+}: ModalProps) {
   // Esc 关闭
   useEffect(() => {
-    if (!open) return;
+    if (!open || !closable) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, onClose, closable]);
 
   if (!open) return null;
   return (
@@ -120,7 +129,7 @@ export function Modal({ open, title, icon, onClose, children, footer, width = 52
       className="overlay"
       role="presentation"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (closable && e.target === e.currentTarget) onClose();
       }}
     >
       <div className="modal" role="dialog" aria-modal="true" aria-label={title} style={{ width }}>
@@ -128,9 +137,11 @@ export function Modal({ open, title, icon, onClose, children, footer, width = 52
           {icon && <Icon name={icon} className="text-brand-500" />}
           <span className="text-[15px] font-semibold">{title}</span>
           <div className="grow" />
-          <button type="button" className="icon-btn icon-btn-sm" aria-label="关闭" onClick={onClose}>
-            <Icon name="close" size="sm" />
-          </button>
+          {closable && (
+            <button type="button" className="icon-btn icon-btn-sm" aria-label="关闭" onClick={onClose}>
+              <Icon name="close" size="sm" />
+            </button>
+          )}
         </div>
         <div className="px-5 pb-5">{children}</div>
         {footer && (

@@ -5,11 +5,19 @@ class User {
   final String role;
   final bool enabled;
 
+  /// v1.11.2：两步验证（TOTP）是否已启用
+  final bool totpEnabled;
+
+  /// v1.11.2：是否被管理员强制启用两步验证（管理员账号恒为强制）
+  final bool totpRequired;
+
   const User({
     required this.id,
     required this.username,
     required this.role,
     required this.enabled,
+    this.totpEnabled = false,
+    this.totpRequired = false,
   });
 
   factory User.fromJson(Map<String, dynamic> json) => User(
@@ -17,7 +25,22 @@ class User {
     username: json['username'] as String,
     role: json['role'] as String? ?? 'user',
     enabled: json['enabled'] as bool? ?? true,
+    // v1.11.2：`GET /users` 新增 `totp_enabled` / `totp_required`。
+    // 服务端尚未升级时这两个字段不存在 —— **缺省按 false 解析**，
+    // 否则管理页会因为一个 bool 强转而整页报错。
+    totpEnabled: _asBool(json['totp_enabled']),
+    totpRequired: _asBool(json['totp_required']),
   );
+}
+
+/// 把 `true/false`、SQLite 的 `0/1` 以及 `null/缺失` 统一解析为布尔。
+///
+/// 缺省一律 **false**（未启用 / 未强制），与需求「解析缺省 false」一致。
+bool _asBool(Object? value) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  if (value is String) return value == '1' || value.toLowerCase() == 'true';
+  return false;
 }
 
 /// 登录结果

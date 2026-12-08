@@ -182,6 +182,12 @@ scripts/verify/windows_vm_e2e.sh --skip-install --keep
 - 原生弹窗（文件选择框等）CDP 摸不到：用 `windows_vm.py type/key` 走模拟键盘，
   并用 `vm-win.sh shot` 截屏取证。
 - **不覆盖**真实 GPU 渲染/硬件解码、真机低配性能、第三方杀软；这些写「未覆盖（原因）」，不写「通过」。
+- **用完必须优雅关闭（硬约束）**：`windows_vm_e2e.sh` 默认跑完自动关机；
+  手工 `vm-win.sh up` 起的 VM，收尾必须 `scripts/verify/vm-win.sh down`。
+  判据是 `down` 打印的三行自检全绿：
+  `自检① 域状态：已关闭` + `自检② qemu 进程：无残留` + `自检③ 磁盘：qemu-img check 通过`；
+  退出码非 0 ⇒ 没释放干净，先排查再继续。**禁止** `virsh destroy` 抢先手、**禁止** `undefine`。
+  `--keep` 仅供人工连续排障，用完同样要 `down`（终端会提示「仍在占用」）。
 
 
 ## 文档更新范围

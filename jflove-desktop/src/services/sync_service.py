@@ -19,12 +19,12 @@ v1.1.6 变更：
   - 每个配置使用 uuid 短 ID（8 位 hex），单客户端内唯一即可
 """
 
-import json
 import os
 import uuid
 from datetime import datetime, timezone
 
 from src.config.settings import LOCAL_STORAGE_DIR
+from src.utils import local_crypto
 from src.utils.http_client import http_client
 from src.utils.logger import get_logger
 from src.utils.session import session_manager
@@ -56,18 +56,18 @@ def _read_local_configs() -> list[dict]:
     """
     从当前账号对应的本地 JSON 文件读取全部同步配置。
 
+    v1.11.2：统一走 `local_crypto.read_json`（密文解密 + 明文旧文件就地迁移）。
+
     :returns: 配置列表，文件不存在或损坏时返回空列表
     """
     path = _get_sync_configs_path()
-    if not os.path.exists(path):
+    # v1.11.2 审查 M-8：区分「文件不存在」与「解不开」。
+    # 解不开时**不返回空列表**给上游，而是标记为「不可写」——
+    # 否则下一次保存会用新密钥覆盖整份旧密文（静默丢数据）。
+    ok, data = local_crypto.read_json_or_none(path)
+    if not ok:
         return []
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return data.get("configs", []) if isinstance(data, dict) else []
-    except Exception as e:
-        logger.warning("读取 %s 失败：%s", os.path.basename(path), e)
-        return []
+    return data.get("configs", []) if isinstance(data, dict) else []
 
 
 def _write_local_configs(configs: list[dict]) -> None:
@@ -77,11 +77,11 @@ def _write_local_configs(configs: list[dict]) -> None:
     :param configs: 配置列表
     """
     path = _get_sync_configs_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"configs": configs}, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
+    if not local_crypto.write_json_guarded(path, {"configs": configs}):
+        raise ValueError(
+            "本地同步配置无法解密，为避免覆盖旧数据已停止写入；"
+            "请先在设置中重新检测本地加密状态"
+        )
 
 
 # ── CRUD（全本地操作） ────────────────────────────

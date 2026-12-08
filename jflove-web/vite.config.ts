@@ -35,5 +35,10 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: './tests/setup.ts',
+    // R-11（第四轮复核）：`file-service-upload-v190` 的指数退避用例要真实等待
+    // 重试间隔，CI/负载高时会超过默认 5s 上限而偶发超时。放宽到 20s，
+    // 用例本身仍是确定性的（不依赖调度顺序）。
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
   },
 });

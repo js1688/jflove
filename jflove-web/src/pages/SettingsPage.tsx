@@ -10,6 +10,7 @@ import { noteService } from '../services/note-service';
 import { DirTreeModal } from '../components/DirTreeModal';
 import { PageHeader } from '../components/PageHeader';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { AccountSecurityCard } from '../components/AccountSecurityCard';
 import { SecurityPage } from './SecurityPage';
 import { useIsPC } from '../hooks/use-responsive';
 import { APP_VERSION } from '../config/constants';
@@ -198,6 +199,12 @@ export function SettingsPage() {
               登录凭证过期时间：{new Date(effectiveExpire * 1000).toLocaleString('zh-CN')}（剩余 {remainingText}）
             </div>
           )}
+
+          {/* v1.11.2：账号安全（改密 / 两步验证开启与重置），管理员与普通用户都可见 */}
+          <div className="my-3 border-t border-line-subtle pt-3">
+            <AccountSecurityCard />
+          </div>
+
           <Button
             variant="ghost"
             size="sm"

@@ -12,6 +12,13 @@ export interface User {
   role: 'admin' | 'user';
   enabled: boolean;
   created_at: string;
+  /**
+   * v1.11.2：两步验证状态（`GET /users` 新增字段）。
+   * 后端未扩展该字段时按「未启用 / 未强制 / null」兜底（可选字段）。
+   */
+  totp_enabled?: boolean;
+  totp_required?: boolean;
+  totp_confirmed_at?: string | null;
 }
 
 // ── 认证 ──
@@ -64,6 +71,34 @@ export interface TotpStatus {
   enabled: boolean;
   required: boolean;
   confirmed_at: string | null;
+}
+
+/**
+ * 自助开启两步验证的第一步响应（`POST /users/me/totp/setup`，v1.11.2）。
+ *
+ * `challenge_token` 必须在第二步 `confirm` 时回传；`provisioning_uri`
+ * 用于本地渲染二维码。
+ */
+export interface TotpSetupBegin {
+  secret_base32: string;
+  provisioning_uri: string;
+  challenge_token: string;
+  expires_in: number;
+}
+
+/** 自助开启两步验证的第二步响应（`POST /users/me/totp/confirm`） */
+export interface TotpSetupConfirm {
+  message: string;
+  /** 8 个一次性恢复码（**只返回这一次**） */
+  recovery_codes: string[];
+}
+
+/** 管理员重置某用户 TOTP 的结果（`POST /users/{id}/totp/reset`） */
+export interface AdminTotpResetResult {
+  message: string;
+  username?: string;
+  was_enabled?: boolean;
+  still_required?: boolean;
 }
 
 export interface KeyExchangeRequest {

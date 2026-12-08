@@ -16,12 +16,11 @@
 
 from __future__ import annotations
 
-import json
-import os
 import threading
 from pathlib import Path
 
 from src.config.settings import LOCAL_STORAGE_DIR
+from src.utils import local_crypto
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -50,31 +49,22 @@ def _normalize(url: str) -> str:
 
 def _load_raw() -> list[str]:
     """从磁盘加载历史列表，文件不存在或损坏时返回空列表"""
-    if not _HISTORY_FILE.exists():
+    # v1.11.2 审查 M-8：解不开时不得当成「没有历史」后覆盖写
+    ok, data = local_crypto.read_json_or_none(str(_HISTORY_FILE))
+    if not ok:
         return []
-    try:
-        with open(_HISTORY_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, list):
-            # 仅保留字符串元素，过滤异常值
-            return [str(x) for x in data if isinstance(x, str) and x.strip()]
-        return []
-    except Exception as exc:
-        logger.warning("读取服务端历史失败，将以空历史继续: %s", exc)
-        return []
+    if isinstance(data, list):
+        # 仅保留字符串元素，过滤异常值
+        return [str(x) for x in data if isinstance(x, str) and x.strip()]
+    return []
 
 
 def _save_raw(items: list[str]) -> None:
-    """把历史列表写回磁盘"""
+    """把历史列表写回磁盘（AES-256-GCM 加密信封 + 原子写）"""
     try:
-        os.makedirs(_HISTORY_FILE.parent, exist_ok=True)
-        tmp = _HISTORY_FILE.with_suffix(".json.tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(items, f, ensure_ascii=False, indent=2)
-        # 原子替换，避免半写文件污染缓存
-        os.replace(tmp, _HISTORY_FILE)
+        local_crypto.write_json_guarded(str(_HISTORY_FILE), list(items))
     except Exception as exc:
-        logger.warning("保存服务端历史失败（不影响登录）: %s", exc)
+        logger.warning("保存服务端历史失败（不影响登录）: %s", type(exc).__name__)
 
 
 def list_history() -> list[str]:
