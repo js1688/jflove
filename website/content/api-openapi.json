@@ -3,7 +3,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "JFLove Server",
-    "version": "1.11.1"
+    "version": "1.11.2"
   },
   "total": 90,
   "groupCount": 12,
@@ -192,7 +192,7 @@
           "method": "GET",
           "path": "/api/v1/users",
           "summary": "获取用户列表",
-          "description": "获取系统中所有用户的信息（不含密码哈希）。\n\n请求体（加密后）字段：\n- `token`：管理员 JWT 令牌\n\n响应体（加密后）字段：\n- `users`：用户列表，每项含 `id`、`username`、`role`、`enabled`、`created_at`",
+          "description": "获取系统中所有用户的信息（不含密码哈希）。\n\n请求体（加密后）字段：\n- `token`：管理员 JWT 令牌\n\n响应体（加密后）字段：\n- `users`：用户列表，每项含 `id`、`username`、`role`、`enabled`、`created_at`\n- `users[].totp_enabled`：是否已启用两步验证（bool）\n- `users[].totp_required`：是否被强制启用（bool；管理员恒 `true`）\n- `users[].totp_confirmed_at`：首次配置完成时间（ISO 时间字符串，未配置为 `null`）\n\n注：TOTP 三字段随列表一次返回（v1.11.2 设计 §2.1），避免管理端逐行查询（N+1）。\n目标库若还没有 `totp_*` 列（老库未迁移），按「未启用 / 未强制 / `null`」兜底，接口不会因缺列失败。",
           "tag": "用户管理",
           "operationId": "list_users_api_v1_users_get",
           "plain": false,
