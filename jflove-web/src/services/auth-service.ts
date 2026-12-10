@@ -12,10 +12,11 @@ import {
 import {
   setSessionKey, setSessionId, setKeyExchangeTime,
   setServerUrl, setToken, saveUserInfo,
-  setTokenExpiresAt, clearSession, getLocalSessionMaxSeconds,
+  setTokenExpiresAt, clearSession,
   setRefreshToken, flushSessionWrites,
 } from '../utils/session';
 import { resetTokenManager } from '../utils/token-manager';
+import { normalizeServerUrl } from './server-history-service';
 import type {
   KeyExchangeResponse,
   AdminExistsResponse,
@@ -29,7 +30,12 @@ export const authService = {
    * 生成临时密钥对 → 发送公钥到服务端 → ECDH + HKDF 派生 session_key。
    */
   async keyExchange(serverUrl?: string): Promise<void> {
-    if (serverUrl) setServerUrl(serverUrl);
+    // v1.11.3：与桌面端一致，必须显式给出完整地址（空串不再是"同源"快捷方式）
+    const normalized = normalizeServerUrl(serverUrl ?? '');
+    if (!normalized) {
+      throw new Error('请填写服务端地址（含协议与端口），例如 http://127.0.0.1:8989');
+    }
+    setServerUrl(normalized);
 
     const { publicKeyB64, privateKey } = await generateKeyPair();
 
@@ -65,17 +71,12 @@ export const authService = {
   async login(
     username: string,
     password: string,
-    localMaxSeconds?: number,
   ): Promise<AuthResult | LoginStepResult> {
+    // v1.11.3：登录有效期下拉已移除，不再上传 requested_ttl_seconds
     const body: Record<string, unknown> = {
       username,
       password,
     };
-
-    const maxSec = localMaxSeconds ?? getLocalSessionMaxSeconds();
-    if (maxSec) {
-      body.requested_ttl_seconds = maxSec;
-    }
 
     const result = await httpClient.post<LoginStepResult>(
       '/api/v1/auth/login',
@@ -97,19 +98,15 @@ export const authService = {
    *
    * @param challengeToken 第一步返回的中间态令牌
    * @param code 6 位验证码（或恢复码 XXXX-XXXX）
-   * @param localMaxSeconds 可选的有效期请求
    */
   async verifyTotp(
     challengeToken: string,
     code: string,
-    localMaxSeconds?: number,
   ): Promise<AuthResult> {
     const body: Record<string, unknown> = {
       challenge_token: challengeToken,
       code,
     };
-    const maxSec = localMaxSeconds ?? getLocalSessionMaxSeconds();
-    if (maxSec) body.requested_ttl_seconds = maxSec;
 
     const result = await httpClient.post<AuthResult>(
       '/api/v1/auth/totp/verify',
@@ -128,14 +125,11 @@ export const authService = {
   async confirmTotpSetup(
     challengeToken: string,
     code: string,
-    localMaxSeconds?: number,
   ): Promise<TotpSetupResult> {
     const body: Record<string, unknown> = {
       challenge_token: challengeToken,
       code,
     };
-    const maxSec = localMaxSeconds ?? getLocalSessionMaxSeconds();
-    if (maxSec) body.requested_ttl_seconds = maxSec;
 
     const result = await httpClient.post<TotpSetupResult>(
       '/api/v1/auth/totp/setup',

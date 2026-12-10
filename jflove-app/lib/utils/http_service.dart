@@ -163,6 +163,27 @@ class HttpService {
     );
   }
 
+  /// 启动恢复：用持久化的 refresh token 续约一次（v1.11.3）。
+  ///
+  /// 场景：App 关闭超过 1 小时后重开 —— Access Token 已过期，但
+  /// refresh token 仍有效（服务端 30 天滚动）。此前启动流程直接跳过自动登录，
+  /// 用户被迫重新输入密码；现在先静默续约，成功则直接进主页。
+  Future<bool> renewSessionOnRecover() async {
+    if (_session.refreshToken.isEmpty || _session.sessionKey == null) {
+      return false;
+    }
+    try {
+      final result = await _renewToken(_session.refreshToken);
+      _session.token = result.token;
+      _session.refreshToken = result.refreshToken;
+      _session.tokenExpiresAt = result.expiresAt;
+      await _session.saveToStorage();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<Map<String, dynamic>> _encryptedRequest(
     String method,
     String path,
@@ -184,6 +205,17 @@ class HttpService {
       final detail = _extractErrorDetail(e);
       if (_isEcdhSessionError(detail) && await _tryResyncEcdh()) {
         return await _doEncryptedRequest(method, path, data);
+      }
+      // JWT 类 401：先用 refresh token 续约一次再重发（v1.11.3）。
+      // 续约请求本身走 `_renewToken`（不经本方法），不会递归。
+      final isAuthPath = path.startsWith('/api/v1/auth/');
+      if (!isAuthPath
+          && e.response?.statusCode == 401
+          && _session.refreshToken.isNotEmpty) {
+        final renewed = await _tokenManager.renewNow(_renewToken, force: true);
+        if (renewed) {
+          return await _doEncryptedRequest(method, path, data);
+        }
       }
       // 将加密的错误响应转换为用户可读的异常
       throw AppException(code: e.response?.statusCode ?? -1, message: detail);

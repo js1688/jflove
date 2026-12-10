@@ -39,7 +39,11 @@ Future<void> main() async {
   //    恢复条件：token 存在且距过期 ≥ 60 秒
   if (session.token.isNotEmpty && session.serverUrl.isNotEmpty) {
     final nowSec = DateTime.now().millisecondsSinceEpoch / 1000;
-    if (session.tokenExpiresAt - nowSec >= 60) {
+    // v1.11.3：Access Token 过期时不再直接放弃 —— 只要还有 refresh token，
+    // 就先重建加密通道再静默续约（服务端 30 天滚动），避免 1 小时后就要求重登。
+    final tokenExpired =
+        session.tokenExpiresAt > 0 && session.tokenExpiresAt - nowSec < 60;
+    if (!tokenExpired || session.refreshToken.isNotEmpty) {
       try {
         final httpService = HttpService(session);
 
@@ -54,6 +58,16 @@ Future<void> main() async {
         );
         session.sessionId = resp['session_id'] as String;
         session.keyExchangeTime = nowSec;
+
+        if (tokenExpired) {
+          final ok = await httpService.renewSessionOnRecover();
+          if (!ok) {
+            // refresh token 也已失效：清掉凭据（保留服务器地址等偏好）
+            session.token = '';
+            session.refreshToken = '';
+            await session.saveToStorage();
+          }
+        }
       } catch (_) {
         // 恢复失败（网络不通、服务器不可达等），静默回退到登录页
         // token 依然保留在内存中，只是本次没有恢复加密通道

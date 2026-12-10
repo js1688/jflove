@@ -19,7 +19,7 @@ import { QrCode } from '../components/QrCode';
 import type { SessionView } from '../services/auth-service';
 import { authService } from '../services/auth-service';
 import { serverHistoryService } from '../services/server-history-service';
-import { SESSION_TTL_OPTIONS, SESSION_TTL_DEFAULT, APP_VERSION } from '../config/constants';
+import { APP_VERSION } from '../config/constants';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { Icon, Button } from '../components/ui';
 import { ServerUrlInput } from '../components/desktop/ServerUrlInput';
@@ -44,7 +44,6 @@ export function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [ttlSeconds, setTtlSeconds] = useState(SESSION_TTL_DEFAULT);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -114,13 +113,13 @@ export function LoginPage() {
     try {
       await authService.initAdmin(username.trim(), password);
       // 初始化管理员成功后自动登录
-      await login(username.trim(), password, ttlSeconds);
+      await login(username.trim(), password);
     } catch (e) {
       setError(e instanceof Error ? e.message : '创建管理员失败');
     } finally {
       setLoading(false);
     }
-  }, [username, password, confirmPassword, ttlSeconds, login]);
+  }, [username, password, confirmPassword, login]);
 
   // 登录
   const handleLogin = useCallback(async () => {
@@ -131,7 +130,7 @@ export function LoginPage() {
     setLoading(true);
     setError(null);
     try {
-      const step = await login(username.trim(), password, ttlSeconds);
+      const step = await login(username.trim(), password);
       if (step?.status === 'totp_required') {
         setChallengeToken(step.challenge_token);
         setTotpCode('');
@@ -148,7 +147,7 @@ export function LoginPage() {
     } finally {
       setLoading(false);
     }
-  }, [username, password, ttlSeconds, login]);
+  }, [username, password, login]);
 
   // 登录第二步：提交验证码
   const handleTotpVerify = useCallback(async () => {
@@ -323,18 +322,6 @@ export function LoginPage() {
               onKeyDown={e => e.key === 'Enter' && handleLogin()}
               className="input"
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-[13px] font-medium text-muted">登录有效期</label>
-            <select
-              value={ttlSeconds}
-              onChange={e => setTtlSeconds(Number(e.target.value))}
-              className="input bg-surface"
-            >
-              {SESSION_TTL_OPTIONS.map(opt => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
           </div>
           <Button
             variant="primary"

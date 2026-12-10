@@ -109,6 +109,20 @@ class _EventSink:
 _EVENTS = _EventSink()
 
 
+def _push_session_changed() -> None:
+    """
+    会话快照变化时推给渲染层（v1.11.3）。
+
+    触发点：Python 侧 refresh token 续约成功。渲染层据此更新 "过期时间"，
+    避免它停留在登录时的 1 小时快照上（旧实现因此会在 1 小时后误登出）。
+    """
+    _EVENTS.publish("auth.session_changed", _session_view())
+
+
+# 注册到 auth_service（服务层不直接依赖桥，避免循环导入）
+auth_service.register_session_listener(_push_session_changed)
+
+
 def publish_event(topic: str, payload: Any) -> None:
     """
     供各服务处理函数使用：向渲染层推事件。
@@ -168,11 +182,9 @@ def _h_auth_login(p: dict) -> dict:
     结果就是"HTTP 成功但桥回答未登录"（2026-09-20 实测踩到过）。
     `auth_service.login()` 会同时完成：写 session_manager + 持久化 session.json。
     """
-    max_seconds = p.get("local_max_seconds")
     step = auth_service.login(
         str(p.get("username", "")),
         str(p.get("password", "")),
-        int(max_seconds) if max_seconds else None,
     )
     # v1.11.0 认证体系 v2.0：登录可能停在两步验证的中间态。
     # 此时**不是**错误，而是需要前端继续引导用户（输入验证码 / 完成配置）。
@@ -241,10 +253,41 @@ def _h_auth_restore_session(_p: dict) -> dict:
     就会失败，用户连登录页都看不到。
     """
     try:
-        auth_service.try_restore_session()
+        restored = auth_service.try_restore_session()
     except Exception as exc:  # noqa: BLE001 - 恢复失败必须降级为"未登录"
         logger.info("会话恢复失败，按未登录处理: %s", exc)
+        session_manager.clear()
         return {**_session_view(), "restore_error": str(exc)}
+    # 失败关闭：服务层已清内存；这里再兜一道，确保快照不会回答 "已登录"。
+    if not restored and session_manager.is_logged_in():
+        session_manager.clear()
+    return _session_view()
+
+
+def _h_auth_keepalive(_p: dict) -> dict:
+    """
+    UI 定时心跳：临近过期时主动续约，并返回最新会话快照（v1.11.3）。
+
+    为什么要它：桌面端的续约在 Python 侧发生，渲染层拿到的过期时间只在
+    登录/恢复时赋值。没有心跳时，界面快照会在 1 小时后过期，
+    路由守卫据此误判 "会话结束" 并触发登出（会把服务端 30 天的 refresh token 一起吊销）。
+    """
+    import time as _time
+
+    from src.utils import token_manager
+
+    ok = token_manager.ensure_valid()
+    # 服务端明确拒绝（401/400/403）且令牌已过期 ⇒ 会话真失效：
+    # 清内存+磁盘并推 auth.logout，避免界面长期停在"已登录"却处处 401。
+    # 网络不可达/5xx 不登出（可能只是抖动或服务端维护）。
+    if (
+        not ok
+        and session_manager.token_expires_at
+        and _time.time() >= session_manager.token_expires_at
+        and auth_service.was_last_renew_rejected()
+    ):
+        auth_service.expire_session()
+        _EVENTS.publish("auth.logout", {})
     return _session_view()
 
 
@@ -334,6 +377,7 @@ WHITELIST: dict[str, dict[str, Callable[[dict], Any]]] = {
         "restore_session": _h_auth_restore_session,
         "ensure_session": _h_auth_ensure_session,
         "session": _h_auth_session,
+        "keepalive": _h_auth_keepalive,
         "refresh_key_exchange": _h_auth_refresh_key_exchange,
         "logout": _h_auth_logout,
         # v1.11.0 认证体系 v2.0：两步验证

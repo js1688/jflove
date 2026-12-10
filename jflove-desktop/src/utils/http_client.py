@@ -56,6 +56,18 @@ _ECDH_401_PATTERNS = (
 )
 
 
+# 会话类接口不做 JWT 自动续约（否则续约请求自身 401 会递归）：
+# 这些路径要么就是续约/登录本身，要么失败语义必须原样交给上层。
+_NO_JWT_RENEW_PATHS = (
+    "/api/v1/auth/renew",
+    "/api/v1/auth/login",
+    "/api/v1/auth/logout",
+    "/api/v1/auth/totp/verify",
+    "/api/v1/auth/totp/setup",
+    "/api/v1/auth/init-admin",
+)
+
+
 def _is_ecdh_session_error(detail: str) -> bool:
     """判断 401 detail 是否属于"加密会话失效"类（应当静默续约而非登出）。"""
     if not detail:
@@ -353,7 +365,27 @@ class HttpClient:
             raise ApiError(502, "响应解密失败（会话密钥不匹配或响应被篡改）")
         return decrypted
 
-    def _send_with_auto_resync(self, send_fn) -> "requests.Response":
+    def _try_jwt_renew(self) -> bool:
+        """
+        尝试用 refresh token 续约一次（v1.11.3）。
+
+        续约走 `token_manager.renew_now(force=True)`：
+          - 它有排他锁 + 单飞，不会把一次性 refresh token 消费两次；
+          - 续约请求自身会被标记为"不做 JWT 续约"，因此不会递归。
+
+        :returns: True 表示已换到新令牌；False 表示无 refresh token 或续约失败
+        """
+        from src.utils import token_manager
+
+        try:
+            return token_manager.renew_now(force=True)
+        except Exception as exc:  # noqa: BLE001 - 失败交给上层按 401 处理
+            logger.info("JWT 续约尝试失败: %s", type(exc).__name__)
+            return False
+
+    def _send_with_auto_resync(
+        self, send_fn, allow_jwt_renew: bool = True
+    ) -> "requests.Response":
         """
         包裹一次发送动作，遇到 ECDH 类 401 时自动续约后**重发一次**。
 
@@ -369,7 +401,16 @@ class HttpClient:
             return resp
         detail = self._extract_error_detail(resp)
         if not _is_ecdh_session_error(detail):
-            # JWT 类 / 其他 401：交给上层处理（最终触发登出）
+            # JWT 类 401：先尝试用 refresh token 续约一次再重发（v1.11.3）。
+            # 典型场景：本地快照/时钟偏差导致预续约没触发，或重启后刚恢复会话。
+            if allow_jwt_renew and self._try_jwt_renew():
+                try:
+                    resp.close()
+                except Exception:
+                    pass
+                logger.info("JWT 已过期，续约成功，重发原请求")
+                return send_fn()
+            # 续约失败 / 会话类接口：交给上层处理（最终触发登出）
             return resp
         # ECDH 类 401：尝试静默续约
         try:
@@ -449,7 +490,9 @@ class HttpClient:
                 url, json=payload, headers=self._auth_headers(), timeout=timeout
             )
 
-        resp = self._send_with_auto_resync(_send)
+        resp = self._send_with_auto_resync(
+            _send, allow_jwt_renew=endpoint not in _NO_JWT_RENEW_PATHS
+        )
         return self._parse_response(resp)
 
     def get(self, endpoint: str, data: dict | None = None) -> dict:
@@ -469,7 +512,9 @@ class HttpClient:
                 url, json=payload, headers=self._auth_headers(), timeout=30
             )
 
-        resp = self._send_with_auto_resync(_send)
+        resp = self._send_with_auto_resync(
+            _send, allow_jwt_renew=endpoint not in _NO_JWT_RENEW_PATHS
+        )
         return self._parse_response(resp)
 
     def put(self, endpoint: str, data: dict | None = None) -> dict:
@@ -489,7 +534,9 @@ class HttpClient:
                 url, json=payload, headers=self._auth_headers(), timeout=30
             )
 
-        resp = self._send_with_auto_resync(_send)
+        resp = self._send_with_auto_resync(
+            _send, allow_jwt_renew=endpoint not in _NO_JWT_RENEW_PATHS
+        )
         return self._parse_response(resp)
 
     def delete(self, endpoint: str, data: dict | None = None) -> dict:
@@ -509,7 +556,9 @@ class HttpClient:
                 url, json=payload, headers=self._auth_headers(), timeout=30
             )
 
-        resp = self._send_with_auto_resync(_send)
+        resp = self._send_with_auto_resync(
+            _send, allow_jwt_renew=endpoint not in _NO_JWT_RENEW_PATHS
+        )
         return self._parse_response(resp)
 
     def _handle_stream_error(self, resp: requests.Response) -> None:

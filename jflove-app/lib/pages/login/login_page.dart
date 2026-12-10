@@ -29,7 +29,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _serverController = TextEditingController();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
-  int _selectedTtl = 2592000; // 默认 30 天（与桌面端一致）
   bool _isLoading = false;
   String? _errorMsg;
 
@@ -48,7 +47,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   List<String> _recoveryCodes = const [];
   List<String> _serverHistory = [];
 
-  static const _ttlOptions = {'1 天': 86400, '7 天': 604800, '30 天': 2592000};
 
   @override
   void initState() {
@@ -56,7 +54,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     _restoreUserPreferences();
   }
 
-  /// 恢复用户偏好：服务器地址、登录有效期
+  /// 恢复用户偏好：服务器地址
   Future<void> _restoreUserPreferences() async {
     final session = ref.read(sessionManagerProvider);
     final historyService = ServerHistoryService(session);
@@ -68,12 +66,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       _serverController.text = 'http://localhost:8989';
     }
 
-    // 2. 恢复登录有效期偏好（对标桌面端 load_local_session_max_seconds）
-    if (session.localSessionMaxSeconds > 0) {
-      _selectedTtl = session.localSessionMaxSeconds;
-    }
-
-    // 3. 预填充用户名（方便用户，安全：密码不预填充）
+    // 2. 预填充用户名（方便用户，安全：密码不预填充）
     if (session.username.isNotEmpty) {
       _usernameController.text = session.username;
     }
@@ -208,25 +201,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           ),
                           SizedBox(height: t.s3),
 
-                          // Token 有效期
-                          DropdownButtonFormField<int>(
-                            initialValue: _selectedTtl,
-                            decoration: const InputDecoration(
-                              labelText: '登录有效期',
-                              prefixIcon: Icon(Icons.timer_outlined),
-                            ),
-                            items: _ttlOptions.entries
-                                .map(
-                                  (e) => DropdownMenuItem(
-                                    value: e.value,
-                                    child: Text(e.key),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (v) {
-                              if (v != null) setState(() => _selectedTtl = v);
-                            },
-                          ),
                         ] else if (_loginStep == 'totp-verify') ...[
                           // 两步验证：输入验证码
                           Text(
@@ -501,9 +475,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       //
       // v1.11.0 认证体系 v2.0：登录可能是**两步的**。
       // 返回 LoginStep 表示需要继续（验证码 / 首次配置），此时**不能**跳转。
-      final result = await authService.login(
-        username, password, maxSeconds: _selectedTtl,
-      );
+      final result = await authService.login(username, password);
 
       if (result is LoginStep) {
         if (mounted) {
@@ -544,7 +516,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       final authService = ref.read(authServiceProvider);
       await authService.verifyTotp(
         challengeToken: _challengeToken, code: code,
-        maxSeconds: _selectedTtl,
       );
       final session = ref.read(sessionManagerProvider);
       final historyService = ServerHistoryService(session);
@@ -573,7 +544,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       final authService = ref.read(authServiceProvider);
       final (_, codes) = await authService.confirmTotpSetup(
         challengeToken: _challengeToken, code: code,
-        maxSeconds: _selectedTtl,
       );
       // 恢复码只此一次，必须先展示给用户保存 —— 不立即跳转
       if (mounted) {

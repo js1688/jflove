@@ -162,7 +162,7 @@ function sessionViewOf(loggedIn: boolean): SessionView {
 async function loginSucceeded(): Promise<void> {
   vi.spyOn(authService, 'login').mockResolvedValue(sessionViewOf(true));
   await act(async () => {
-    await useAuthStore.getState().login('tester', 'secret', 60);
+    await useAuthStore.getState().login('tester', 'secret');
   });
 }
 

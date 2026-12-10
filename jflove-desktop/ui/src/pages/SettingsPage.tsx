@@ -22,7 +22,7 @@ import { useIsPC } from '../hooks/use-responsive';
 import { APP_VERSION } from '../config/constants';
 import { SHORTCUT_DEFS } from '../config/shortcuts';
 import { useShortcutStore } from '../stores/shortcut-store';
-import { getTokenExpiresAt, effectiveExpireAt } from '../utils/session';
+import { effectiveExpireAt } from '../utils/session';
 import {
   Button,
   Card,
@@ -59,7 +59,7 @@ import type { VirtualDisk } from '../types/models';
 export function SettingsPage() {
   const navigate = useNavigate();
   const isPC = useIsPC();
-  const { username, role, isAdmin, serverUrl } = useAuthStore();
+  const { username, role, isAdmin, serverUrl, expiresAt } = useAuthStore();
   const { handleLogout } = useAuth();
   const settings = useSettingsStore();
   const themeMode = useThemeStore(s => s.mode);
@@ -152,9 +152,8 @@ export function SettingsPage() {
     }
   };
 
-  // 登录有效期信息（当前 token 过期时间 + 剩余时长）
-  const tokenExpiresAt = getTokenExpiresAt();
-  const effectiveExpire = effectiveExpireAt(tokenExpiresAt);
+  // 登录凭证过期信息（Access Token exp，随心跳续约更新）
+  const effectiveExpire = effectiveExpireAt(expiresAt);
   const remainingSeconds = effectiveExpire
     ? Math.max(0, Math.floor(effectiveExpire - Date.now() / 1000))
     : 0;

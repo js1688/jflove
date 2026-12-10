@@ -7,10 +7,8 @@
  *
  * 本模块只保存两样东西：
  *   1. 一份「用于渲染的会话快照」（用户名 / 角色 / 是否已登录 / 失效时间）；
- *   2. 纯 UI 偏好（服务端地址、登录有效期上限），放 localStorage。
+ *   2. 纯 UI 偏好（服务端地址），放 localStorage。
  */
-
-import { SESSION_TTL_OPTIONS } from '../config/constants';
 
 export interface AuthSnapshot {
   /** 是否已登录（以 Python 侧的会话为准） */
@@ -45,7 +43,6 @@ const EMPTY_SNAPSHOT: AuthSnapshot = {
 
 const STORAGE_KEYS = {
   serverUrl: 'jflove_server_url',
-  localSessionMaxSeconds: 'jflove_session_max_seconds',
   notesDiskId: 'jflove_notes_disk_id',
   notesPath: 'jflove_notes_path',
 };
@@ -77,7 +74,7 @@ export function isEncrypted(): boolean {
  * 清除渲染态会话。
  *
  * 注意：**不会**动 Python 侧的会话（那里由 `auth.logout` 负责），
- * 也不清除服务端地址与登录有效期偏好（属用户偏好，不随登出重置）。
+ * 也不清除服务端地址偏好（属用户偏好，不随登出重置）。
  */
 export function clearSession(): void {
   snapshot = { ...EMPTY_SNAPSHOT, serverUrl: getServerUrl() };
@@ -126,25 +123,6 @@ export function setServerUrl(url: string): void {
     localStorage.setItem(STORAGE_KEYS.serverUrl, url);
   } catch {
     // localStorage 不可用时不影响本次会话
-  }
-}
-
-/** 登录有效期上限（秒）。默认取最后一个选项（30 天），与 Web 端一致 */
-export function getLocalSessionMaxSeconds(): number {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.localSessionMaxSeconds);
-    if (raw) return parseInt(raw, 10);
-  } catch {
-    // 忽略
-  }
-  return SESSION_TTL_OPTIONS[SESSION_TTL_OPTIONS.length - 1].value;
-}
-
-export function setLocalSessionMaxSeconds(seconds: number): void {
-  try {
-    localStorage.setItem(STORAGE_KEYS.localSessionMaxSeconds, String(seconds));
-  } catch {
-    // 忽略
   }
 }
 

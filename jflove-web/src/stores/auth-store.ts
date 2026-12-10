@@ -9,12 +9,14 @@ import {
   getToken,
   getPersistedUsername, getPersistedRole, getPersistedUserId,
   getTokenExpiresAt,
+  getRefreshToken,
   getServerUrl, setServerUrl,
   isEncrypted,
   effectiveExpireAt,
   clearSession,
 } from '../utils/session';
 import { authService } from '../services/auth-service';
+import { ensureRenewed } from '../utils/http-client';
 import type { AuthResult, LoginStepResult } from '../types/models';
 import { serverHistoryService, normalizeServerUrl } from '../services/server-history-service';
 
@@ -43,7 +45,7 @@ interface AuthState {
    *   - `status='ok'` → 已完成，store 已置为已登录
    *   - 其他 → 需要页面继续走 TOTP 流程（store 此时仍未登录）
    */
-  login: (username: string, password: string, localMaxSeconds?: number) => Promise<LoginStepResult>;
+  login: (username: string, password: string) => Promise<LoginStepResult>;
 
   /** 登录第二步：提交 TOTP 验证码 */
   verifyTotp: (challengeToken: string, code: string) => Promise<void>;
@@ -115,8 +117,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     });
   },
 
-  login: async (username, password, localMaxSeconds) => {
-    const result = await authService.login(username, password, localMaxSeconds);
+  login: async (username, password) => {
+    const result = await authService.login(username, password);
 
     // 认证体系 v2.0：可能是两步登录的中间态，此时**不能**置为已登录
     const step = result as LoginStepResult;
@@ -201,7 +203,15 @@ export const useAuthStore = create<AuthState>((set) => ({
     const tokenExpiresAt = getTokenExpiresAt();
     const effective = effectiveExpireAt(tokenExpiresAt);
     if (effective && Date.now() / 1000 >= effective) {
-      // 同步清除本地会话状态（服务端登出由调用方另行触发，避免阻塞路由守卫）
+      // v1.11.3：只要还有 refresh token，**不要**在这里清会话。
+      // 旧实现到点 clearSession() 会把 30 天滚动的 refresh token 一并删掉，
+      // 空闲超过 1 小时再刷新页面就被迫重登（与服务端滚动续期口径冲突）。
+      // 这里先触发一次续约；请求链路的 401 兜底还会再试一次。
+      if (getRefreshToken()) {
+        void ensureRenewed().catch(() => undefined);
+        return false;
+      }
+      // 没有 refresh token：确实无法续约，按过期处理
       clearSession();
       set({
         isLoggedIn: false,

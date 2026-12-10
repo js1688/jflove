@@ -18,7 +18,7 @@ void main() {
     // 验证存在关键 UI 元素
     expect(find.text('用户名'), findsOneWidget);
     expect(find.text('密码'), findsOneWidget);
-    expect(find.text('登录有效期'), findsOneWidget);
+    expect(find.text('登录有效期'), findsNothing);
   });
 
   testWidgets('Login page has server URL field', (WidgetTester tester) async {

@@ -33,6 +33,8 @@ interface AuthState {
   serverUrl: string;
   isAdmin: boolean;
   isEncrypted: boolean;
+  /** Access Token 过期时间（Unix 秒）；随心跳续约更新 */
+  expiresAt: number | null;
   /** 启动引导（恢复会话 + 加载地址历史）是否完成 */
   bootstrapped: boolean;
 
@@ -48,11 +50,10 @@ interface AuthState {
    *
    * 返回两步验证中间态时，store **不**置为已登录，由页面继续引导。
    */
-  login: (
-    username: string,
-    password: string,
-    localMaxSeconds?: number,
-  ) => Promise<LoginStep | null>;
+  login: (username: string, password: string) => Promise<LoginStep | null>;
+
+  /** 会话心跳：让 Python 侧续约，并把新快照同步到渲染层 */
+  keepalive: () => Promise<void>;
 
   /** 登录第二步：提交 TOTP 验证码 */
   totpVerify: (challengeToken: string, code: string) => Promise<void>;
@@ -93,6 +94,7 @@ function applySessionView(view: SessionView): Partial<AuthState> {
   });
   return {
     isLoggedIn: snap.loggedIn,
+    expiresAt: snap.expiresAt,
     userId: snap.userId,
     username: snap.username || null,
     role: snap.role ? (snap.role as Role) : null,
@@ -109,9 +111,10 @@ const LOGGED_OUT: Partial<AuthState> = {
   role: null,
   isAdmin: false,
   isEncrypted: false,
+  expiresAt: null,
 };
 
-export const useAuthStore = create<AuthState>((set, get) => ({
+export const useAuthStore = create<AuthState>((set) => ({
   isLoggedIn: false,
   userId: null,
   username: null,
@@ -119,6 +122,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   serverUrl: '',
   isAdmin: false,
   isEncrypted: false,
+  expiresAt: null,
   bootstrapped: false,
 
   bootstrap: async () => {
@@ -148,10 +152,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  login: async (username, password, localMaxSeconds) => {
+  login: async (username, password) => {
     // 登录由 Python 服务层完成（它会写 session_manager + session.json），
     // 返回值本身就是会话快照，不需要再问一次 session()
-    const result = await authService.login(username, password, localMaxSeconds);
+    const result = await authService.login(username, password);
 
     // v1.11.0 认证体系 v2.0：两步验证中间态 —— **不是**错误，也不是已登录
     if (isLoginStep(result)) {
@@ -189,16 +193,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   isTokenExpired: () => {
-    const expired = (() => {
-      const effective = effectiveExpireAt(getTokenExpiresAt());
-      return Boolean(effective) && Date.now() / 1000 >= (effective as number);
-    })();
-    if (expired && get().isLoggedIn) {
-      set({ ...LOGGED_OUT });
-      void authService.logout().catch(() => {
-        // 忽略：本地状态已经清掉了
-      });
-    }
-    return expired;
+    // v1.11.3：只做判定，**不再据此登出**。
+    //
+    // 旧实现会在快照到期时 set(LOGGED_OUT) 并调用 authService.logout()，
+    // 而桌面端的续约发生在 Python 侧、渲染层快照可能滞后 —— 于是
+    // "Access Token 还差 9 分钟才过期、refresh token 还能用 30 天" 的情况下
+    // 也会被强制登出，服务端还会把那枚 refresh token 一起吊销。
+    // 现在由 `keepalive` 定时续约 + 桥事件刷新快照；真正失效由 Python 判定。
+    const effective = effectiveExpireAt(getTokenExpiresAt());
+    return Boolean(effective) && Date.now() / 1000 >= (effective as number);
+  },
+
+  keepalive: async () => {
+    const view = await authService.keepalive();
+    set(applySessionView(view));
   },
 }));

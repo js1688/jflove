@@ -45,9 +45,13 @@ JWT_KEY_PATH = os.getenv(
     str(PROJECT_DIR / "jflove-db" / "jwt-signing-key.pem"),
 )
 
-# Refresh Token 有效期选项（秒）：用户登录时可选 7 天 / 30 天。
-# 服务端把客户端请求值 clamp 到 [MIN, MAX]。
-REFRESH_TOKEN_EXPIRE_DEFAULT_SECONDS = 7 * 24 * 3600
+# Refresh Token 有效期（秒）：**服务端统一策略，固定 30 天滚动续期**。
+# 每次 /auth/renew 轮换都会重新签发满 30 天的 refresh token，
+# 因此同一设备只要在 30 天内使用过就不会掉登录。
+# 客户端**不再**选择时长（登录页的"登录有效期"下拉已移除），
+# `requested_ttl_seconds` 只影响 Access Token（仍被 clamp 到 1 小时）。
+REFRESH_TOKEN_EXPIRE_DEFAULT_SECONDS = 30 * 24 * 3600
+# 保留上下限常量供内部校验/测试引用；当前策略恒为 30 天。
 REFRESH_TOKEN_EXPIRE_MIN_SECONDS = 24 * 3600
 REFRESH_TOKEN_EXPIRE_MAX_SECONDS = 30 * 24 * 3600
 

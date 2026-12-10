@@ -8,7 +8,7 @@
 export const APP_NAME = 'JFLove';
 
 /** 版本号 */
-export const APP_VERSION = '1.11.2';
+export const APP_VERSION = '1.11.3';
 
 /**
  * 默认服务端地址。
@@ -17,13 +17,9 @@ export const APP_VERSION = '1.11.2';
  *
  * 为什么：原先写死 `http://localhost:8989`，而 Web 端通常部署在另一个源
  * （不同端口或域名）⇒ 每个请求都变成**跨源请求**，浏览器会先发一条
- * `OPTIONS` 预检，服务端实际收到的 HTTP 条数是业务调用的 **2 倍**。
- * 实测（32 个场景；当时的取证脚本已不在仓库，结论保留但无法在仓库内复现）：`OPTIONS` 数恒等于
- * 业务请求数 —— 这就是用户反馈「感觉像调接口调两遍」的真实来源之一。
- *
- * 同源部署时由 nginx 反代 `/api/` 到后端（见 `nginx.conf`）；本地开发由
- * `vite.config.ts` 的 dev proxy 承担。用户仍可在登录页/设置页填写绝对地址
- * （那就回到跨源，safari/Firefox 会走预检，属用户显式选择）。
+ * v1.11.3：Web 端与桌面端统一为「必须显式填写服务端地址」。
+ * 页面域名与服务端域名通常不是同一个，空串不再被解释为"同源"快捷方式；
+ * 该常量仅表示"没有历史地址时的初值"。
  */
 export const DEFAULT_SERVER_URL = '';
 
@@ -42,15 +38,8 @@ export const SESSION_KEY_LENGTH = 32;
 /** Nonce 长度（字节） */
 export const NONCE_LENGTH = 12;
 
-/** 登录有效期选项（秒） */
-export const SESSION_TTL_OPTIONS = [
-  { value: 86400, label: '1 天' },
-  { value: 604800, label: '7 天' },
-  { value: 2592000, label: '30 天' },
-];
-
-/** 默认登录有效期（30 天） */
-export const SESSION_TTL_DEFAULT = 2592000;
+/* 登录有效期下拉已移除（v1.11.3）：会话时长由服务端 refresh token
+   30 天滚动续期决定，客户端不再提供选择。 */
 
 /** 服务端地址历史最大条数 */
 export const MAX_SERVER_HISTORY = 10;

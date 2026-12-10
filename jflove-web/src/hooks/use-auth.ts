@@ -10,12 +10,8 @@ export function useAuth() {
   const store = useAuthStore();
   const navigate = useNavigate();
 
-  const handleLogin = useCallback(async (
-    username: string,
-    password: string,
-    localMaxSeconds?: number,
-  ) => {
-    await store.login(username, password, localMaxSeconds);
+  const handleLogin = useCallback(async (username: string, password: string) => {
+    await store.login(username, password);
     navigate('/', { replace: true });
   }, [store, navigate]);
 

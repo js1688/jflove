@@ -49,6 +49,10 @@ _renewing = False
 #: 上次续约尝试时间戳
 _last_attempt = 0.0
 
+#: 最后一次续约失败的异常（None = 没有失败或刚成功）
+#: 调用方据此区分「服务端明确拒绝（401/403）」与「网络不可达」。
+_last_error: Exception | None = None
+
 
 def should_renew() -> bool:
     """
@@ -102,6 +106,8 @@ def renew_now(force: bool = False) -> bool:
 
         _renewing = True
         _last_attempt = now
+        global _last_error
+        _last_error = None
         try:
             # 复用 auth_service.refresh_token()：它内部走 http_client，
             # 会正确处理加密信封与 ECDH 类 401 的静默续约。
@@ -111,6 +117,8 @@ def renew_now(force: bool = False) -> bool:
         except Exception as e:  # noqa: BLE001
             # 续约失败不在这里登出：可能是网络抖动。
             # 真正的登出由 401 处理链决定，避免用户莫名掉线。
+            # 但要把异常留给调用方（恢复流程/心跳要区分「服务端拒绝」与「网络不可达」）。
+            _last_error = e
             logger.warning("令牌主动续约失败: %s", type(e).__name__)
             return False
         finally:
@@ -126,6 +134,11 @@ def ensure_valid() -> bool:
     if not should_renew():
         return True
     return renew_now()
+
+
+def last_error() -> Exception | None:
+    """返回最后一次续约失败的异常（成功或未尝试时为 None）。"""
+    return _last_error
 
 
 def snapshot_token() -> str:

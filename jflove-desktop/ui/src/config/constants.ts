@@ -8,7 +8,7 @@
 export const APP_NAME = 'JFLove';
 
 /** 版本号 */
-export const APP_VERSION = '1.11.2';
+export const APP_VERSION = '1.11.3';
 
 /**
  * 默认服务端地址。
@@ -33,15 +33,8 @@ export const CHUNK_SIZE = 1048576;
 /** 流式传输明文分片大小（64 KB） */
 export const STREAM_PLAINTEXT_CHUNK_SIZE = 65536;
 
-/** 登录有效期选项（秒） */
-export const SESSION_TTL_OPTIONS = [
-  { value: 86400, label: '1 天' },
-  { value: 604800, label: '7 天' },
-  { value: 2592000, label: '30 天' },
-];
-
-/** 默认登录有效期（30 天） */
-export const SESSION_TTL_DEFAULT = 2592000;
+/* 登录有效期下拉已移除（v1.11.3）：会话时长由服务端 refresh token
+   30 天滚动续期决定，客户端不再提供选择。 */
 
 /** 服务端地址历史最大条数 */
 export const MAX_SERVER_HISTORY = 10;

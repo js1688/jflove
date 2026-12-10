@@ -270,11 +270,6 @@ def main() -> int:
     except Exception:  # noqa: BLE001 - 迁移失败不得阻断启动
         logger.warning("本地存储加密迁移失败（不影响启动）", exc_info=True)
 
-    # 登录有效期上限（用户上次选择），供登录页作为下拉默认值
-    from src.services.auth_service import load_local_session_max_seconds
-    from src.utils.session import session_manager
-    session_manager.local_session_max_seconds = load_local_session_max_seconds()
-
     global _shell
     bridge = Bridge()
     _shell = WebShell(

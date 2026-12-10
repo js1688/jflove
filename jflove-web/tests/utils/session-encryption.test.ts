@@ -77,7 +77,6 @@ describe('hydrateSecretsFromStorage：全量预热 + 旧明文迁移', () => {
     expect(session.getPersistedUserId()).toBe(7);
     expect(session.getServerUrl()).toBe('http://legacy.example.com:8989');
     expect(session.getTokenExpiresAt()).toBe(1800000000);
-    expect(session.getLocalSessionMaxSeconds()).toBe(3600);
     expect(session.getNotesDiskId()).toBe(3);
     expect(session.getNotesPath()).toBe('/notes/legacy');
     expect(serverHistoryService.listHistory()).toEqual(['http://legacy.example.com:8989']);
@@ -118,7 +117,6 @@ describe('setter：所有写入都是密文（AC-7）', () => {
     session.saveUserInfo(9, 'bob', 'user');
     session.setServerUrl('http://b.com:8989');
     session.setTokenExpiresAt(1234567890);
-    session.setLocalSessionMaxSeconds(7200);
     session.setNotesDiskId(4);
     session.setNotesPath('/notes/new');
     serverHistoryService.record('http://b.com:8989');
@@ -126,9 +124,10 @@ describe('setter：所有写入都是密文（AC-7）', () => {
     await session.flushSessionWrites();
 
     const scan = await scanLocalStorage();
-    expect(scan.total).toBe(11);
+    // 9 个会话键 + 1 个历史地址（登录有效期键已随下拉移除）
+    expect(scan.total).toBe(10);
     expect(scan.plaintext).toBe(0);
-    expect(scan.encrypted).toBe(11);
+    expect(scan.encrypted).toBe(10);
     await assertAllEnvelopes();
 
     // 任何键里都不应出现明文令牌 / 用户名 / 地址
@@ -143,7 +142,7 @@ describe('setter：所有写入都是密文（AC-7）', () => {
     }
   });
 
-  it('clearSession 清空凭据但仍保留用户偏好（服务器地址 / 登录有效期）', async () => {
+  it('clearSession 清空凭据但仍保留用户偏好（服务器地址）', async () => {
     const session = await import('../../src/utils/session');
     const { getEncryptedItem } = await import('../../src/utils/local-crypto');
 
@@ -152,7 +151,6 @@ describe('setter：所有写入都是密文（AC-7）', () => {
     session.setRefreshToken('REFRESH');
     session.saveUserInfo(2, 'carol', 'user');
     session.setServerUrl('http://keep.example.com');
-    session.setLocalSessionMaxSeconds(10800);
     await session.flushSessionWrites();
 
     session.clearSession();
@@ -162,8 +160,6 @@ describe('setter：所有写入都是密文（AC-7）', () => {
     expect(session.getPersistedUsername()).toBeNull();
     // 偏好不随登出清除（既有约定保持）
     expect(await getEncryptedItem('jflove_server_url')).toBe('http://keep.example.com');
-    // 会话键统一以字符串落盘（与旧 localStorage 原始值一致）
-    expect(await getEncryptedItem('jflove_session_max_seconds')).toBe('10800');
   });
 });
 

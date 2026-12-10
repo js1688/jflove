@@ -8,6 +8,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useAuthStore } from '../../src/stores/auth-store';
 import {
   setToken, saveUserInfo, setTokenExpiresAt, clearSession,
+  setRefreshToken, getRefreshToken,
 } from '../../src/utils/session';
 
 describe('auth-store 认证状态', () => {
@@ -81,6 +82,20 @@ describe('auth-store 认证状态', () => {
     const expired = useAuthStore.getState().isTokenExpired();
     expect(expired).toBe(true);
     expect(useAuthStore.getState().isLoggedIn).toBe(false);
+  });
+
+  it('token 过期但有 refresh token 时不清会话（v1.11.3：不得删 30 天凭据）', () => {
+    setToken('expired-token');
+    setRefreshToken('still-valid-refresh');
+    saveUserInfo(1, 'alice', 'user');
+    setTokenExpiresAt(Date.now() / 1000 - 10);
+
+    useAuthStore.getState().initFromStorage();
+
+    // 先触发续约（测试环境无会话密钥会失败），返回 false 表示"不要按过期登出"
+    expect(useAuthStore.getState().isTokenExpired()).toBe(false);
+    expect(getRefreshToken()).toBe('still-valid-refresh');
+    expect(useAuthStore.getState().isLoggedIn).toBe(true);
   });
 
   it('token 未过期时 isTokenExpired 返回 false', () => {

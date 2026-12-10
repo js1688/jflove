@@ -19,7 +19,7 @@
  * 内存里的明文是必要的：加密只解决「磁盘静态数据」，挡不住进程内存读取。
  */
 
-import { SESSION_TTL_OPTIONS, DEFAULT_SERVER_URL } from '../config/constants';
+import { DEFAULT_SERVER_URL } from '../config/constants';
 import { hydrateServerHistory, flushServerHistoryWrites } from '../services/server-history-service';
 
 // ── 内存中的 session_key（闭包变量，不暴露到全局） ──
@@ -38,7 +38,6 @@ export const STORAGE_KEYS = {
   role: 'jflove_role',
   userId: 'jflove_user_id',
   tokenExpiresAt: 'jflove_token_expires_at',
-  localSessionMaxSeconds: 'jflove_session_max_seconds',
   notesDiskId: 'jflove_notes_disk_id',
   notesPath: 'jflove_notes_path',
   // v1.11.0 认证体系 v2.0：一次性刷新令牌（用于无感续约）
@@ -52,7 +51,7 @@ type StoredKeyName = keyof typeof STORAGE_KEYS;
  * 内存缓存。
  *
  * 统一用字符串存（与旧 localStorage 的原始值一一对应）：
- * 数字键（user_id / 过期时间 / 笔记磁盘 ID / 有效期）由 getter 自行 `parseInt` /
+ * 数字键（user_id / 过期时间 / 笔记磁盘 ID）由 getter 自行 `parseInt` /
  * `parseFloat`，字符串键（令牌 / 用户名 / 角色 / 路径 / 服务器地址）原样使用。
  * 这样「迁移前后语义一致」（旧值本来就是字符串）。
  */
@@ -63,7 +62,6 @@ const _cache: Record<StoredKeyName, string | null> = {
   role: null,
   userId: null,
   tokenExpiresAt: null,
-  localSessionMaxSeconds: null,
   notesDiskId: null,
   notesPath: null,
   refreshToken: null,
@@ -302,19 +300,6 @@ export function setTokenExpiresAt(expiresAt: number | null): void {
   setCached('tokenExpiresAt', expiresAt ? String(expiresAt) : null);
 }
 
-// ── 登录有效期偏好 ──
-
-export function getLocalSessionMaxSeconds(): number {
-  const v = _cache.localSessionMaxSeconds;
-  if (v) return parseInt(v, 10);
-  // 默认取最后一个选项（30 天）
-  return SESSION_TTL_OPTIONS[SESSION_TTL_OPTIONS.length - 1].value;
-}
-
-export function setLocalSessionMaxSeconds(seconds: number): void {
-  setCached('localSessionMaxSeconds', String(seconds));
-}
-
 // ── 笔记目录偏好 ──
 
 export function getNotesDiskId(): number | null {
@@ -359,20 +344,21 @@ export function clearSession(): void {
   _generation += 1;
 
   Object.entries(STORAGE_KEYS).forEach(([name, key]) => {
-    // 保留服务器地址历史与登录有效期偏好（用户偏好，不随登出清除）
-    if (name === 'serverUrl' || name === 'localSessionMaxSeconds') return;
+    // 保留服务器地址历史（用户偏好，不随登出清除）
+    if (name === 'serverUrl') return;
     localStorage.removeItem(key);
     _cache[name as StoredKeyName] = null;
   });
 }
 
-// ── 有效过期时间（取 JWT exp 与 local_max 较小者） ──
+// ── 有效过期时间 ──
 
+/**
+ * 有效过期时间（v1.11.3）。
+ *
+ * 只取服务端 Access Token 的 exp —— 登录有效期下拉已移除，
+ * 会话总时长由服务端 refresh token（30 天滚动续期）决定。
+ */
 export function effectiveExpireAt(tokenExpiresAt: number | null): number | null {
-  if (!tokenExpiresAt) return null;
-  const keyExchangeTime = getKeyExchangeTime();
-  if (!keyExchangeTime) return tokenExpiresAt;
-  const localMax = getLocalSessionMaxSeconds();
-  const localExpire = keyExchangeTime + localMax;
-  return Math.min(tokenExpiresAt, localExpire);
+  return tokenExpiresAt;
 }

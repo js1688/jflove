@@ -41,7 +41,6 @@ class SessionManager {
   String username = '';
   String role = '';
   double tokenExpiresAt = 0; // Unix 秒
-  int localSessionMaxSeconds = 0;
   List<String> serverHistory = [];
 
   // ---- 计算属性 ----
@@ -52,7 +51,7 @@ class SessionManager {
 
   bool get isAdmin => role == 'admin';
 
-  /// 登录有效期截止时间
+  /// 访问令牌过期时间
   double get effectiveExpireAt {
     final tokenExp = tokenExpiresAt;
     if (tokenExp <= 0) return double.infinity;
@@ -68,7 +67,6 @@ class SessionManager {
       'username': username,
       'role': role,
       'tokenExpiresAt': tokenExpiresAt.toString(),
-      'localSessionMaxSeconds': localSessionMaxSeconds.toString(),
       'serverHistory': jsonEncode(serverHistory),
       'serverUrl': serverUrl,
     };
@@ -86,11 +84,6 @@ class SessionManager {
     role = await _storage.read(key: 'role') ?? '';
     tokenExpiresAt =
         double.tryParse(await _storage.read(key: 'tokenExpiresAt') ?? '0') ?? 0;
-    localSessionMaxSeconds =
-        int.tryParse(
-          await _storage.read(key: 'localSessionMaxSeconds') ?? '0',
-        ) ??
-        0;
     serverUrl = await _storage.read(key: 'serverUrl') ?? '';
 
     final historyStr = await _storage.read(key: 'serverHistory');
@@ -143,7 +136,6 @@ class SessionManager {
     'username': username,
     'role': role,
     'tokenExpiresAt': tokenExpiresAt,
-    'localSessionMaxSeconds': localSessionMaxSeconds,
     'serverHistory': serverHistory,
   };
 }

@@ -18,16 +18,39 @@ v1.1.5 重构：
 import os
 import time
 
-from src.config.settings import (
-    LOCAL_SESSION_TTL_DEFAULT, LOCAL_STORAGE_DIR,
-)
+from src.config.settings import LOCAL_STORAGE_DIR
 from src.utils import local_crypto
 from src.utils.crypto import generate_x25519_keypair, derive_session_key
-from src.utils.http_client import http_client
+from src.utils.http_client import ApiError, http_client
 from src.utils.session import session_manager
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+#: 会话变化监听器（桥在导入时注册，用于把新快照推给渲染层）
+#: 回调必须无参、必须自行捕获异常 —— 这里逐个包 try，
+#: 避免某个监听器抛错把续约流程整个打断。
+_session_listeners: list = []
+
+
+def register_session_listener(listener) -> None:
+    """
+    注册"会话快照已变化"回调（幂等）。
+
+    :param listener: 无参可调用对象
+    """
+    if listener not in _session_listeners:
+        _session_listeners.append(listener)
+
+
+def _notify_session_changed() -> None:
+    """通知所有监听器会话快照已更新（单个失败不影响其余）。"""
+    for listener in list(_session_listeners):
+        try:
+            listener()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("会话变化回调失败: %s", type(exc).__name__)
+
 
 # ── 会话持久化文件路径 ────────────────────────────────
 _SESSION_FILE = os.path.join(LOCAL_STORAGE_DIR, "session.json")
@@ -50,7 +73,6 @@ _SKEY_USERNAME = "username"
 _SKEY_ROLE = "role"
 _SKEY_USER_ID = "user_id"
 _SKEY_EXPIRES_AT = "token_expires_at"
-_SKEY_LOCAL_MAX_SECONDS = "local_session_max_seconds"
 # v1.11.0 认证体系 v2.0：一次性刷新令牌（用于无感主动续约）
 _SKEY_REFRESH_TOKEN = "refresh_token"
 
@@ -163,7 +185,6 @@ def _migrate_legacy_data() -> None:
                 "role": _SKEY_ROLE,
                 "user_id": _SKEY_USER_ID,
                 "expires_at": _SKEY_EXPIRES_AT,
-                "local_max_seconds": _SKEY_LOCAL_MAX_SECONDS,
             }
             for old_key, new_key in mapping.items():
                 if old_key in qsettings_data and new_key not in session_data:
@@ -225,33 +246,8 @@ def _save_session() -> None:
     _write_session_file(data)
 
 
-def save_local_session_max_seconds(seconds: int) -> None:
-    """
-    单独持久化"登录有效期上限"配置（用于登录界面下拉记忆，无须等到登录成功）。
-
-    :param seconds: 用户选择的本地会话上限秒数
-    """
-    data = _read_session_file()
-    data[_SKEY_LOCAL_MAX_SECONDS] = int(seconds)
-    _write_session_file(data)
-
-
-def load_local_session_max_seconds() -> int:
-    """
-    读取上次记忆的"登录有效期上限"，没有则返回默认值。
-
-    :returns: 秒数，默认 LOCAL_SESSION_TTL_DEFAULT
-    """
-    data = _read_session_file()
-    raw = data.get(_SKEY_LOCAL_MAX_SECONDS, LOCAL_SESSION_TTL_DEFAULT)
-    try:
-        return int(raw)
-    except (TypeError, ValueError):
-        return LOCAL_SESSION_TTL_DEFAULT
-
-
 def _clear_saved_session() -> None:
-    """清除 session.json 中的会话信息（保留 local_max_seconds 偏好和迁移标记）。"""
+    """清除 session.json 中的会话信息（保留迁移标记）。"""
     # v1.11.2 复核 G-5：必须用 read_json_or_none —— 它才会在解密失败时**落标记**。
     # 早先只查 is_undecryptable()，而 _read_session_file 走 read_json 不落标记
     # ⇒ 守卫恒为假，登出仍会把不可解的旧凭据覆盖成一份"只剩偏好"的新密文。
@@ -260,8 +256,8 @@ def _clear_saved_session() -> None:
         logger.warning("session.json 无法解密，跳过清理写入以免覆盖旧数据")
         return
     data = _read_session_file()
-    # 保留用户偏好和迁移标记
-    keep_keys = {_SKEY_LOCAL_MAX_SECONDS, _MIGRATION_DONE_MARKER}
+    # 只保留迁移标记（登录有效期下拉已移除，不再有需保留的用户偏好）
+    keep_keys = {_MIGRATION_DONE_MARKER}
     cleaned = {k: v for k, v in data.items() if k in keep_keys}
     _write_session_file(cleaned)
 
@@ -294,12 +290,19 @@ def try_restore_session() -> bool:
     """
     尝试从 session.json 恢复上次的会话，并重新执行密钥交换。
 
-    token 仍在有效期内（留有 60 秒余量）才会恢复；过期则返回 False。
+    v1.11.3 修复（会话提前失效的两条断链）：
+      1. **恢复 refresh_token**：此前只回填 access token，内存中的
+         `refresh_token` 恒为空 ⇒ `token_manager.should_renew()` 恒 False，
+         重启后 1 小时内必掉登录；
+      2. **Access Token 过期不再直接清库**：先用持久化的 refresh token
+         静默续约（服务端 30 天滚动），续约成功直接进主界面；
+         只有续约失败（refresh 已过期/被吊销）才清会话回登录页。
 
     :returns: True 表示恢复成功，可以直接进入主界面；False 表示需要重新登录
     """
     data = _read_session_file()
     token = data.get(_SKEY_TOKEN, "")
+    refresh = data.get(_SKEY_REFRESH_TOKEN, "")
     server_url = data.get(_SKEY_SERVER_URL, "")
     username = data.get(_SKEY_USERNAME, "")
     role = data.get(_SKEY_ROLE, "")
@@ -311,37 +314,115 @@ def try_restore_session() -> bool:
         expires_at = 0.0
 
     if not token or not server_url:
+        session_manager.clear()
         return False
 
-    # token 距离过期不足 60 秒则视为无效
-    if expires_at and time.time() >= expires_at - 60:
+    # Access Token 距离过期不足 60 秒视为已过期；此时若有 refresh token，仍可续约
+    token_expired = bool(expires_at) and time.time() >= expires_at - 60
+    if token_expired and not refresh:
         _clear_saved_session()
+        session_manager.clear()
         return False
 
     try:
-        # 恢复用户偏好（登录有效期上限）—— 在 do_key_exchange 之前设置好，
-        # 保证免登录恢复后 effective_expire_at 计算口径正确
-        session_manager.local_session_max_seconds = load_local_session_max_seconds()
         # 重新执行密钥交换建立加密通道
         do_key_exchange(server_url)
-        # 恢复会话信息
+        # 恢复会话信息（**必须包含 refresh_token**，否则无法自动续约）
         session_manager.token = token
+        session_manager.refresh_token = refresh
         session_manager.username = username
         session_manager.role = role
         session_manager.user_id = int(user_id) if user_id is not None else None
         session_manager.token_expires_at = expires_at
 
+        if token_expired:
+            logger.info("免登录恢复：Access Token 已过期，尝试用 refresh token 续约")
+            if _renew_with_saved_refresh():
+                logger.info("免登录恢复会话成功: %s (role=%s)", username, role)
+                return True
+            logger.info("免登录恢复：续约未成功，转回登录页")
+            # 失败关闭：**内存必须清空**，否则桥会按 is_logged_in() 返回"已登录"，
+            # 界面直接进主界面、随后每个请求 401（死会话）。
+            session_manager.clear()
+            if _renew_rejected_by_server():
+                _clear_saved_session()
+            else:
+                # 网络不可达 / 5xx：保留 30 天滚动凭据，下次联网还能恢复
+                logger.info("保留本地凭据（续约失败可能只是网络不可达）")
+            return False
+
         # 关键一步：向服务端确认 token 仍有效（见 `_is_session_accepted_by_server`）
         if not _is_session_accepted_by_server():
+            logger.info("免登录恢复：服务端已不接受该会话，尝试续约")
+            if _renew_with_saved_refresh():
+                logger.info("免登录恢复续约成功: %s (role=%s)", username, role)
+                return True
             logger.info("免登录恢复：服务端已不接受该会话，转回登录页")
-            _clear_saved_session()
+            session_manager.clear()
+            if _renew_rejected_by_server():
+                _clear_saved_session()
+            else:
+                logger.info("保留本地凭据（续约失败可能只是网络不可达）")
             return False
 
         logger.info("免登录恢复会话成功: %s (role=%s)", username, role)
         return True
     except Exception as e:
         logger.warning("免登录恢复失败，需要重新登录: %s", e)
-        _clear_saved_session()
+        # 失败关闭：内存清空；磁盘凭据只有"服务端明确拒绝"才删（见 _renew_rejected_by_server）
+        session_manager.clear()
+        if isinstance(e, ApiError) and int(getattr(e, "status_code", 0) or 0) in (
+            400, 401, 403,
+        ):
+            _clear_saved_session()
+        return False
+
+
+def expire_session() -> None:
+    """
+    确认会话已失效：清空磁盘凭据 + 内存会话，并通知渲染层（v1.11.3 心跳用）。
+
+    与 `logout()` 的区别：不调用服务端登出接口（令牌已被服务端拒绝，再调也无意义）。
+    """
+    _clear_saved_session()
+    session_manager.clear()
+    _notify_session_changed()
+
+
+def was_last_renew_rejected() -> bool:
+    """公开判据：上次续约是否被服务端明确拒绝（供桥的心跳使用）。"""
+    return _renew_rejected_by_server()
+
+
+def _renew_rejected_by_server() -> bool:
+    """上次续约失败是否来自服务端的明确拒绝（401/403/400），而非网络/5xx。"""
+    from src.utils import token_manager
+
+    err = token_manager.last_error()
+    return isinstance(err, ApiError) and int(getattr(err, "status_code", 0) or 0) in (
+        400, 401, 403,
+    )
+
+
+def _renew_with_saved_refresh() -> bool:
+    """
+    恢复流程内的一次续约尝试；失败只记日志，不抛出。
+
+    **必须走 `token_manager.renew_now()` 而不是直接调 `refresh_token()`**：
+    直接调会经过 `http_client._build_payload()` → `token_manager.ensure_valid()`，
+    在 Access 已过期时又触发一次嵌套续约；外层随后拿**旧 refresh token** 再发一次，
+    服务端会判定重放并吊销该用户全部令牌（一次性令牌只能消费一次）。
+    `renew_now()` 的 `_renewing` 单飞标志会拦住这次嵌套。
+    """
+    if not session_manager.refresh_token:
+        return False
+    # 延迟导入：token_manager 模块级 import auth_service，避免循环依赖
+    from src.utils import token_manager
+
+    try:
+        return bool(token_manager.renew_now(force=True))
+    except Exception as e:  # noqa: BLE001 - 失败由调用方决定是否清会话
+        logger.info("恢复会话续约失败: %s", type(e).__name__)
         return False
 
 
@@ -450,28 +531,21 @@ def init_admin(username: str, password: str) -> None:
     logger.info("管理员账号初始化成功: %s", username)
 
 
-def login(
-    username: str, password: str, local_max_seconds: int | None = None
-) -> dict | None:
+def login(username: str, password: str) -> dict | None:
     """
     使用用户名和密码登录，成功后写入 session_manager 并持久化到 session.json。
 
+    v1.11.3：登录有效期下拉已移除，客户端不再上传 `requested_ttl_seconds`；
+    Access Token 固定 1 小时，长期登录由服务端 refresh token（30 天滚动）承担。
+
     :param username: 用户名
     :param password: 密码
-    :param local_max_seconds: v1.1.1 新增。用户在登录界面选择的"登录有效期"上限秒数。
-                              v1.1.2 起：同时作为 requested_ttl_seconds 上传给服务端，
-                              请求服务端按此 TTL 签发 JWT（服务端 clamp 到 [60, 28800]）。
-                              None 表示不指定，服务端走默认值（1 小时）。
     :raises ApiError: 登录失败
     """
-    payload = {
+    resp = http_client.post("/api/v1/auth/login", {
         "username": username,
         "password": password,
-    }
-    if local_max_seconds is not None:
-        # v1.1.2：让服务端真正按用户选择签发 JWT，而不是只在本地做"提前到期"
-        payload["requested_ttl_seconds"] = int(local_max_seconds)
-    resp = http_client.post("/api/v1/auth/login", payload)
+    })
 
     # v1.11.0 认证体系 v2.0：登录是**两步状态机**，本函数只处理可直接登录的情况。
     # 需要 TOTP 时返回中间态字典，由调用方（UI/桥）引导用户完成第二步。
@@ -487,20 +561,17 @@ def login(
             "message": resp.get("message", ""),
         }
 
-    _apply_login_result(resp, username, local_max_seconds)
+    _apply_login_result(resp, username)
     logger.info("用户登录成功: %s (role=%s)", username, session_manager.role)
     return None
 
 
-def _apply_login_result(
-    resp: dict, username: str, local_max_seconds: int | None = None
-) -> None:
+def _apply_login_result(resp: dict, username: str) -> None:
     """
     把一次成功的登录/验证响应写入会话状态并持久化。
 
     :param resp: 服务端返回的登录结果（含 token / refresh_token / 用户信息）
     :param username: 用户名（服务端未返回时兜底）
-    :param local_max_seconds: 用户选择的登录有效期上限
     """
     token = resp["token"]
     session_manager.token = token
@@ -514,8 +585,6 @@ def _apply_login_result(
         import time as _t
 
         session_manager.token_expires_at = _t.time() + int(resp["expires_in"])
-    if local_max_seconds is not None:
-        session_manager.local_session_max_seconds = int(local_max_seconds)
     _save_session()
     # v1.11.0：登录成功后把本地 DEK 同步到服务端（供换设备恢复）。
     #
@@ -648,6 +717,9 @@ def refresh_token() -> None:
 
         session_manager.token_expires_at = _t.time() + int(resp["expires_in"])
     _save_session()
+    # 会话快照已变化（token exp 更新）→ 通知桥把新快照推给渲染层，
+    # 否则界面里的"过期时间"会停留在登录时的 1 小时快照。
+    _notify_session_changed()
     logger.info("令牌刷新成功")
 
 

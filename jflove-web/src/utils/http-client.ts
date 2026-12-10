@@ -365,7 +365,7 @@ async function tryDecryptError(
  *
  * @returns 续约成功 true；失败（无 refresh token / 请求失败）false
  */
-async function ensureRenewed(): Promise<boolean> {
+export async function ensureRenewed(): Promise<boolean> {
   return renewAccessToken(async (refreshToken: string) => {
     const sessionKey = getSessionKey();
     const sessionId = getSessionId();

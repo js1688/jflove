@@ -13,7 +13,6 @@
 import { callBridge } from '../utils/desktop-bridge';
 import {
   clearSession,
-  getLocalSessionMaxSeconds,
   setAuthSnapshot,
   setServerUrl,
 } from '../utils/session';
@@ -95,16 +94,11 @@ export const authService = {
    *
    * 返回的会话快照**不含令牌** —— 令牌只在 Python 侧。
    */
-  async login(
-    username: string,
-    password: string,
-    localMaxSeconds?: number,
-  ): Promise<LoginResult> {
-    const maxSec = localMaxSeconds ?? getLocalSessionMaxSeconds();
+  async login(username: string, password: string): Promise<LoginResult> {
+    // v1.11.3：登录有效期下拉已移除，不再上传 local_max_seconds
     return await callBridge<LoginResult>('auth', 'login', {
       username,
       password,
-      local_max_seconds: maxSec,
     });
   },
 
@@ -146,6 +140,16 @@ export const authService = {
   /** 查询当前会话（不含令牌内容） */
   async session(): Promise<SessionView> {
     return await callBridge<SessionView>('auth', 'session', {});
+  },
+
+  /**
+   * 会话心跳（v1.11.3）。
+   *
+   * 由 Python 侧检查 Access Token 是否临近过期并主动续约，
+   * 返回续约后的最新快照 —— 渲染层据此更新"过期时间"。
+   */
+  async keepalive(): Promise<SessionView> {
+    return await callBridge<SessionView>('auth', 'keepalive', {});
   },
 
   /**

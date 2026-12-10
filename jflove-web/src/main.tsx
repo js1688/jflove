@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { useAuthStore } from './stores/auth-store';
 import { hydrateSettingsFromStorage } from './stores/settings-store';
-import { resyncSession } from './utils/http-client';
+import { ensureRenewed, resyncSession } from './utils/http-client';
+import { shouldRenew } from './utils/token-manager';
 import { hydrateSecretsFromStorage } from './utils/session';
 import './index.css';
 
@@ -29,6 +30,27 @@ const root = rootEl as HTMLElement;
  * 加密存储是异步的（IndexedDB 取 DEK + ChaCha20 解密），因此整体是 async；
  * 渲染放在它之后，避免用假的未登录态渲染第一帧。
  */
+/**
+ * 会话心跳（v1.11.3）。
+ *
+ * 浏览器里续约原本只发生在「发请求前」（http-client 的 shouldRenew）。
+ * 页面空闲超过 1 小时时没有任何请求，refresh token 不会被用掉，
+ * 路由守卫/刷新页面会先看到过期的 access 快照。
+ * 这里每 60 秒检查一次，临近过期就主动续约（与桌面端 Python 心跳同口径）。
+ */
+function startSessionKeepalive(): void {
+  const tick = (): void => {
+    if (!useAuthStore.getState().isLoggedIn) return;
+    if (!shouldRenew()) return;
+    void ensureRenewed().catch((e) => {
+      // 网络抖动不登出；真正失效由 401 处理链决定
+      console.warn('[session] 心跳续约失败：', e);
+    });
+  };
+  tick();
+  window.setInterval(tick, 60_000);
+}
+
 async function bootstrap(): Promise<void> {
   // 解密凭据到内存（含旧明文迁移）。
   // ⚠ **不要**在这里 `.catch(() => {})` 静默吞掉异常 —— 那会让
@@ -57,6 +79,8 @@ async function bootstrap(): Promise<void> {
       useAuthStore.getState().logout();
     });
   }
+
+  startSessionKeepalive();
 
   createRoot(root).render(
     <StrictMode>

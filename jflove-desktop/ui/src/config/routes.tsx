@@ -45,9 +45,11 @@ import {
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const isLoggedIn = useAuthStore((s) => s.isLoggedIn);
-  const isTokenExpired = useAuthStore((s) => s.isTokenExpired);
 
-  if (!isLoggedIn || isTokenExpired()) {
+  // v1.11.3：不再用渲染层的 expiresAt 快照判断"会话结束"。
+  // 桌面端续约在 Python 侧，快照可能滞后；误判会触发登出并吊销服务端令牌。
+  // 真正的失效由 Python 心跳 / 请求 401 处理（会给 store 回 logged_in=false）。
+  if (!isLoggedIn) {
     return <Navigate to="/login" replace />;
   }
   return <>{children}</>;

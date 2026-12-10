@@ -2,7 +2,7 @@
 认证业务逻辑层（认证体系 v2.0）
 
 相对旧版的**核心变更**：
-  1. **双令牌**：Access Token（≤1h，无状态）+ Refresh Token（7/30 天，一次性，可吊销）
+  1. **双令牌**：Access Token（≤1h，无状态）+ Refresh Token（30 天滚动，一次性，可吊销）
   2. **登录状态机**：未认证 → 凭据校验中 → 需配置TOTP / 需TOTP / 已认证
      中间态用短期 `challenge_token` 承载，**不是**正式 access token
   3. **token_version 吊销**：改密码 / 踢人 / 禁用 → 旧令牌立即失效
@@ -30,8 +30,6 @@ import aiosqlite
 
 from src.config.settings import (
     REFRESH_TOKEN_EXPIRE_DEFAULT_SECONDS,
-    REFRESH_TOKEN_EXPIRE_MAX_SECONDS,
-    REFRESH_TOKEN_EXPIRE_MIN_SECONDS,
     SESSION_EXPIRE_HOURS,
     TOTP_CHALLENGE_TTL_SECONDS,
     TOTP_MAX_ATTEMPTS,
@@ -219,40 +217,27 @@ def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def _clamp_refresh_ttl(ttl_seconds: int | None) -> int:
-    """
-    收敛刷新令牌有效期到 [MIN, MAX]。
-
-    :param ttl_seconds: 客户端请求值；None → 默认值
-    :returns: 实际生效秒数
-    """
-    if ttl_seconds is None:
-        return REFRESH_TOKEN_EXPIRE_DEFAULT_SECONDS
-    return max(
-        REFRESH_TOKEN_EXPIRE_MIN_SECONDS,
-        min(int(ttl_seconds), REFRESH_TOKEN_EXPIRE_MAX_SECONDS),
-    )
-
-
 async def _issue_refresh_token(
     db: aiosqlite.Connection,
     user_id: int,
     session_id: str,
-    ttl_seconds: int | None = None,
 ) -> str:
     """
     签发并落库一个 refresh token（明文只返回一次）。
 
+    **有效期固定为服务端策略值（30 天滚动）**：登录与每次续约都签满 30 天，
+    不接受客户端指定时长。Access Token 的 1 小时硬上限由
+    `_issue_access_token` 单独 clamp，两者职责分离。
+
     :param db: 数据库连接
     :param user_id: 归属用户
     :param session_id: 关联会话 ID
-    :param ttl_seconds: 请求的有效期；会被 clamp
     :returns: 明文 refresh token
     """
-    effective = _clamp_refresh_ttl(ttl_seconds)
     raw = secrets.token_urlsafe(48)
     expires_at = (
-        datetime.now(timezone.utc) + timedelta(seconds=effective)
+        datetime.now(timezone.utc)
+        + timedelta(seconds=REFRESH_TOKEN_EXPIRE_DEFAULT_SECONDS)
     ).isoformat()
     await refresh_token_repository.create(
         db, user_id, _hash_token(raw), session_id, expires_at
@@ -460,7 +445,7 @@ async def _complete_login(
         db, user_row, requested_ttl_seconds
     )
     refresh_token = await _issue_refresh_token(
-        db, user_row["id"], session_id, requested_ttl_seconds
+        db, user_row["id"], session_id
     )
     token_hash = _hash_token(access_token)
     expires_at = (
@@ -743,7 +728,8 @@ async def renew_tokens(
         raise ValueError("检测到异常登录，请重新登录")
 
     access_token, effective_ttl = await _issue_access_token(db, user, None)
-    new_refresh = await _issue_refresh_token(db, user["id"], session_id, None)
+    # 滚动续期：新 refresh token 同样签满 30 天（不缩短用户可用的会话窗口）。
+    new_refresh = await _issue_refresh_token(db, user["id"], session_id)
 
     token_hash_new = _hash_token(access_token)
     session_expires = (

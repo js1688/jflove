@@ -5,9 +5,10 @@ import { authService } from '../services/auth-service';
 import { QrCode } from '../components/QrCode';
 import type { AuthResult } from '../types/models';
 import { serverHistoryService } from '../services/server-history-service';
-import { SESSION_TTL_OPTIONS, SESSION_TTL_DEFAULT, APP_VERSION } from '../config/constants';
+import { APP_VERSION } from '../config/constants';
+import { ServerUrlInput } from '../components/ServerUrlInput';
 import { ErrorBanner } from '../components/ErrorBanner';
-import { Icon, IconButton, Button } from '../components/ui';
+import { Icon, Button } from '../components/ui';
 
 type Step =
   | 'connect'
@@ -28,7 +29,6 @@ export function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [ttlSeconds, setTtlSeconds] = useState(SESSION_TTL_DEFAULT);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -100,13 +100,13 @@ export function LoginPage() {
     try {
       await authService.initAdmin(username.trim(), password);
       // 初始化管理员成功后自动登录
-      await login(username.trim(), password, ttlSeconds);
+      await login(username.trim(), password);
     } catch (e) {
       setError(e instanceof Error ? e.message : '创建管理员失败');
     } finally {
       setLoading(false);
     }
-  }, [username, password, confirmPassword, ttlSeconds, login]);
+  }, [username, password, confirmPassword, login]);
 
   // 登录（第一步：用户名密码）
   //
@@ -122,7 +122,7 @@ export function LoginPage() {
     setLoading(true);
     setError(null);
     try {
-      const result = await login(username.trim(), password, ttlSeconds);
+      const result = await login(username.trim(), password);
 
       if (result.status === 'totp_required') {
         setChallengeToken(result.challenge_token ?? '');
@@ -141,7 +141,7 @@ export function LoginPage() {
     } finally {
       setLoading(false);
     }
-  }, [username, password, ttlSeconds, login]);
+  }, [username, password, login]);
 
   // 登录（第二步：提交验证码）
   const handleTotpVerify = useCallback(async () => {
@@ -217,58 +217,30 @@ export function LoginPage() {
         <div className="flex flex-col gap-4">
           <div>
             <label className="mb-1 block text-[13px] font-medium text-muted">服务端地址</label>
-            <div className="flex gap-1">
-              <input
-                type="text"
-                list="server-history-list"
-                value={serverUrl}
-                onChange={e => setServerUrl(e.target.value)}
-                placeholder="留空 = 使用当前站点（推荐）"
-                className="input flex-1"
-              />
-              <datalist id="server-history-list">
-                {serverHistory.map(url => (
-                  <option key={url} value={url} />
-                ))}
-              </datalist>
-            </div>
-            {/* v1.5.0：默认留空 = 同源（走 /api 相对路径，由反代转发到后端）。
-                这样不会产生跨源 CORS 预检 —— 否则每次调用都会多发一条 OPTIONS。 */}
+            {/*
+              v1.11.3：与桌面端一致的交互与文案。
+              Web 端的页面域名与服务端域名通常不是同一个，因此不再提供
+              "留空 = 使用当前站点同源"的快捷方式 —— 必须显式填写完整地址。
+            */}
+            <ServerUrlInput
+              value={serverUrl}
+              onChange={setServerUrl}
+              suggestions={serverHistory}
+              onDeleteSuggestion={deleteHistory}
+              placeholder="例如 http://127.0.0.1:8989"
+              onEnter={() => void handleConnect()}
+            />
             <p className="mt-1.5 text-[11.5px] text-subtle">
-              {serverUrl.trim()
-                ? '将直连该地址（非同源时会触发浏览器 CORS 预检，每次请求多一条往返）'
-                : '留空即使用当前站点同源地址，由服务端反代转发到后端（推荐）'}
+              需填写完整的服务端地址（含协议与端口），例如 http://127.0.0.1:8989
             </p>
-            {/* 历史记录 */}
-            {serverHistory.length > 0 && (
-              <div className="mt-2 flex flex-col gap-1">
-                {serverHistory.map(url => (
-                  <div key={url} className="flex items-center gap-1 text-[12px]">
-                    <button
-                      type="button"
-                      onClick={() => setServerUrl(url)}
-                      className="flex-1 truncate rounded px-1 text-left text-fg-brand transition-colors hover:bg-hover"
-                    >
-                      {url}
-                    </button>
-                    <IconButton
-                      icon="close"
-                      label={`删除历史记录 ${url}`}
-                      size="sm"
-                      onClick={() => deleteHistory(url)}
-                    />
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
           <Button
             variant="primary"
             className="w-full"
             icon="link"
             loading={loading}
-            /* 注意：空字符串是**合法**输入（= 同源），不能拿它做禁用条件 */
-            disabled={loading}
+            /* 空地址在 Web 端同样无从连接，直接禁用（与桌面端一致） */
+            disabled={loading || !serverUrl.trim()}
             onClick={handleConnect}
           >
             {loading ? '连接中…' : '连接服务端'}
@@ -357,18 +329,6 @@ export function LoginPage() {
               onKeyDown={e => e.key === 'Enter' && handleLogin()}
               className="input"
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-[13px] font-medium text-muted">登录有效期</label>
-            <select
-              value={ttlSeconds}
-              onChange={e => setTtlSeconds(Number(e.target.value))}
-              className="input bg-surface"
-            >
-              {SESSION_TTL_OPTIONS.map(opt => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
           </div>
           <Button
             variant="primary"

@@ -44,15 +44,11 @@ class AuthService {
   ///
   /// v1.11.0 认证体系 v2.0：登录是**两步状态机**。
   /// 返回 `LoginStep` 表示需要继续第二步；返回 `AuthResult` 表示已登录完成。
-  Future<Object> login(
-    String username,
-    String password, {
-    int maxSeconds = 86400,
-  }) async {
+  Future<Object> login(String username, String password) async {
+    // v1.11.3：登录有效期下拉已移除，不再上传 requested_ttl_seconds
     final resp = await _http.encryptedPost('/api/v1/auth/login', {
       'username': username,
       'password': password,
-      'requested_ttl_seconds': maxSeconds,
     });
 
     final status = resp['status'] as String? ?? 'ok';
@@ -62,7 +58,7 @@ class AuthService {
     }
 
     final result = AuthResult.fromJson(resp);
-    await _applyAuth(result, maxSeconds);
+    await _applyAuth(result);
     return result;
   }
 
@@ -70,15 +66,13 @@ class AuthService {
   Future<AuthResult> verifyTotp({
     required String challengeToken,
     required String code,
-    int maxSeconds = 86400,
   }) async {
     final resp = await _http.encryptedPost('/api/v1/auth/totp/verify', {
       'challenge_token': challengeToken,
       'code': code,
-      'requested_ttl_seconds': maxSeconds,
     });
     final result = AuthResult.fromJson(resp);
-    await _applyAuth(result, maxSeconds);
+    await _applyAuth(result);
     return result;
   }
 
@@ -88,15 +82,13 @@ class AuthService {
   Future<(AuthResult, List<String>)> confirmTotpSetup({
     required String challengeToken,
     required String code,
-    int maxSeconds = 86400,
   }) async {
     final resp = await _http.encryptedPost('/api/v1/auth/totp/setup', {
       'challenge_token': challengeToken,
       'code': code,
-      'requested_ttl_seconds': maxSeconds,
     });
     final result = AuthResult.fromJson(resp);
-    await _applyAuth(result, maxSeconds);
+    await _applyAuth(result);
     final codes = (resp['recovery_codes'] as List<dynamic>?)
             ?.map((e) => e.toString())
             .toList() ??
@@ -105,14 +97,13 @@ class AuthService {
   }
 
   /// 把一次登录结果写入会话并持久化。
-  Future<void> _applyAuth(AuthResult result, int maxSeconds) async {
+  Future<void> _applyAuth(AuthResult result) async {
     _session.token = result.token;
     _session.refreshToken = result.refreshToken;
     _session.userId = result.userId;
     _session.username = result.username;
     _session.role = result.role;
     _session.tokenExpiresAt = result.expiresAt;
-    _session.localSessionMaxSeconds = maxSeconds;
     await _session.saveToStorage();
   }
 

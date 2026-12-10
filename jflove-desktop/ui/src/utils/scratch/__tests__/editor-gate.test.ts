@@ -133,14 +133,15 @@ describe('AC-47（反转）/ AC-71 / AC-72：isSessionExpired 无副作用（不
     expect(getAuthSnapshot().expiresAt, '失效时间戳不得被这次判定改写').toBe(EXPIRED_AT);
   });
 
-  it('[阳性对照 / 判别力] 同一过期快照下 isTokenExpired() 会清登出并调 authService.logout —— 证明上面的"零调用"是真判别力而非替身失效', () => {
+  it('isTokenExpired 也只判定、不登出（v1.11.3：快照滞后不得吊销服务端 30 天令牌）', () => {
     resetAuth(true, EXPIRED_AT);
 
-    // 与 isSessionExpired 同口径的过期判定，但**允许**顺带完成既有清理（非渲染期）
     expect(useAuthStore.getState().isTokenExpired()).toBe(true);
 
-    expect(authService.logout, 'isTokenExpired 必须触发登出清理（对照项）').toHaveBeenCalledTimes(1);
-    expect(useAuthStore.getState().isLoggedIn, 'isTokenExpired 会把渲染态退回未登录').toBe(false);
+    // 旧实现会 set(LOGGED_OUT) 并调 authService.logout()，把 refresh token 一起吊销。
+    // 现在续约由 Python 心跳判定，渲染层过期只是"需要续约"的信号。
+    expect(authService.logout, 'isTokenExpired 不得触发登出清理').not.toHaveBeenCalled();
+    expect(useAuthStore.getState().isLoggedIn, 'isTokenExpired 不得改写登录态').toBe(true);
   });
 
   it('AC-47 无失效时间（expiresAt = null）⇒ 永不判过期，且零登出调用（桌面端 null = 无本地上限）', () => {
@@ -176,13 +177,12 @@ describe('AC-63 ①③：currentEditorGate() 与 store 状态一致（含过期�
     expect(authService.logout).not.toHaveBeenCalled();
   });
 
-  it('AC-63 已登录但会话过期 ⇒ false，并顺带完成既有"过期即退回登录态"清理（与 RequireAuth 同口径）', () => {
+  it('AC-63 已登录但快照过期 ⇒ false，但**不**清登录态、不调登出（v1.11.3）', () => {
     resetAuth(true, EXPIRED_AT);
 
-    // 非渲染上下文允许顺带清理（editor-gate.ts:66-69 的设计选择）：判定必须与"退登"同向
     expect(currentEditorGate()).toBe(false);
-    expect(useAuthStore.getState().isLoggedIn, '过期后渲染态必须已是未登录').toBe(false);
-    expect(authService.logout, '该路径上的登出清理是既有行为，此处显式登记而非静默').toHaveBeenCalledTimes(1);
+    expect(useAuthStore.getState().isLoggedIn, '渲染层快照过期不得直接退登').toBe(true);
+    expect(authService.logout, '快照过期不得吊销服务端令牌').not.toHaveBeenCalled();
   });
 
   it('AC-63 三种会话组合下 currentEditorGate() 与 canUseEditor(store 快照) 逐一等价（防两处口径漂移）', () => {
