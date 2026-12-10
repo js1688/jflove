@@ -1,39 +1,39 @@
 {
-  "version": "1.11.2",
-  "tag": "v1.11.2",
-  "published_at": "2026-12-08T08:41:04Z",
-  "release_url": "https://github.com/js1688/jflove/releases/tag/v1.11.2",
+  "version": "1.11.3",
+  "tag": "v1.11.3",
+  "published_at": "2026-12-10T07:10:52Z",
+  "release_url": "https://github.com/js1688/jflove/releases/tag/v1.11.3",
   "assets": [
     {
       "kind": "android-apk",
       "name": "app-release.apk",
-      "size": 70665974,
+      "size": 70665882,
       "size_human": "67.4 MB",
-      "url": "https://github.com/js1688/jflove/releases/download/v1.11.2/app-release.apk",
+      "url": "https://github.com/js1688/jflove/releases/download/v1.11.3/app-release.apk",
       "state": "uploaded"
     },
     {
       "kind": "linux-rpm",
-      "name": "jflove-desktop-1.11.2-1.fc43.x86_64.rpm",
-      "size": 281553036,
+      "name": "jflove-desktop-1.11.3-1.fc43.x86_64.rpm",
+      "size": 281555016,
       "size_human": "268.5 MB",
-      "url": "https://github.com/js1688/jflove/releases/download/v1.11.2/jflove-desktop-1.11.2-1.fc43.x86_64.rpm",
+      "url": "https://github.com/js1688/jflove/releases/download/v1.11.3/jflove-desktop-1.11.3-1.fc43.x86_64.rpm",
       "state": "uploaded"
     },
     {
       "kind": "windows-portable",
-      "name": "JFLove-1.11.2-win64-portable.zip",
-      "size": 281688516,
+      "name": "JFLove-1.11.3-win64-portable.zip",
+      "size": 281691823,
       "size_human": "268.6 MB",
-      "url": "https://github.com/js1688/jflove/releases/download/v1.11.2/JFLove-1.11.2-win64-portable.zip",
+      "url": "https://github.com/js1688/jflove/releases/download/v1.11.3/JFLove-1.11.3-win64-portable.zip",
       "state": "uploaded"
     },
     {
       "kind": "windows-setup",
-      "name": "JFLove-1.11.2-win64-setup.exe",
-      "size": 186629008,
+      "name": "JFLove-1.11.3-win64-setup.exe",
+      "size": 186631684,
       "size_human": "178.0 MB",
-      "url": "https://github.com/js1688/jflove/releases/download/v1.11.2/JFLove-1.11.2-win64-setup.exe",
+      "url": "https://github.com/js1688/jflove/releases/download/v1.11.3/JFLove-1.11.3-win64-setup.exe",
       "state": "uploaded"
     }
   ],

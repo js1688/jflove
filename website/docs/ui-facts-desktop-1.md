@@ -56,8 +56,6 @@
 | 返回按钮 | `返回` | `LoginPage.tsx:227` |
 | 创建按钮 | `创建管理员并登录` | `LoginPage.tsx:237` |
 | 创建按钮（加载中） | `创建中…` | `LoginPage.tsx:237` |
-| 表单标签 | `登录有效期` | `LoginPage.tsx:267` |
-| 登录有效期选项 | `1 天` / `7 天` / `30 天` | `config/constants.ts:38-40` |
 | 登录按钮 | `登录` | `LoginPage.tsx:286` |
 | 登录按钮（加载中） | `登录中…` | `LoginPage.tsx:286` |
 | 版本号页脚 | `vXXX`（`v{APP_VERSION}`） | `LoginPage.tsx:293` |

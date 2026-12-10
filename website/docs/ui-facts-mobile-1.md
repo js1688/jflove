@@ -29,8 +29,6 @@
 | `http://192.168.1.100:8989` | 服务器地址 hintText | `login_page.dart:161` |
 | `用户名` | 表单 labelText | `login_page.dart:176` |
 | `密码` | 表单 labelText | `login_page.dart:187` |
-| `登录有效期` | 下拉表单 labelText | `login_page.dart:197` |
-| `1 天` / `7 天` / `30 天` | 登录有效期下拉选项 | `login_page.dart:35` |
 | `登录` | 主按钮（渐变 PrimaryGradientButton label） | `login_page.dart:256` |
 | `请输入服务器地址` | 错误提示（页内红字） | `login_page.dart:280` |
 | `请输入用户名和密码` | 错误提示（页内红字） | `login_page.dart:284` |

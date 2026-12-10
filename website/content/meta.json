@@ -1,6 +1,6 @@
 {
   "product": "JFLove",
-  "version": "1.11.2",
+  "version": "1.11.3",
   "plain_paths": [
     "/health",
     "/api/v1/auth/key-exchange",

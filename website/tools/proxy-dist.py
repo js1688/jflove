@@ -89,8 +89,10 @@ def main() -> None:
         raise SystemExit(f"[proxy] 缺少构建产物目录：{root}")
 
     handler = build_handler(root, args.backend)
-    socketserver.TCPServer.allow_reuse_address = True
-    with socketserver.TCPServer(("127.0.0.1", args.port), handler) as server:
+    # 必须多线程：单线程 TCPServer 会串行处理浏览器的并发资源请求，
+    # 实测导致 Logo 等图片偶发加载失败（截图里出现破图）。
+    socketserver.ThreadingTCPServer.allow_reuse_address = True
+    with socketserver.ThreadingTCPServer(("127.0.0.1", args.port), handler) as server:
         print(f"[proxy] {root} → :{args.port}，API 反代 {args.backend}", flush=True)
         server.serve_forever()
 

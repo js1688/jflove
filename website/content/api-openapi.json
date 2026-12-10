@@ -3,7 +3,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "JFLove Server",
-    "version": "1.11.2"
+    "version": "1.11.3"
   },
   "total": 90,
   "groupCount": 12,
@@ -610,7 +610,7 @@
           "method": "POST",
           "path": "/api/v1/auth/login",
           "summary": "用户登录（第一步：密码）",
-          "description": "使用用户名和密码登录。\n\n**注意：本接口不保证直接返回令牌。** 响应 `status` 字段有三种取值：\n- `ok`：直接返回 `token` / `refresh_token`（未启用两步验证）\n- `totp_required`：需再调用 `POST /auth/totp/verify` 提交验证码\n- `totp_setup_required`：需先调用 `POST /auth/totp/setup` 完成配置\n\n请求体（加密后）字段：\n- `username`：用户名\n- `password`：密码\n- `requested_ttl_seconds`（可选）：请求的 Access Token 有效期。\n  **服务端硬上限 1 小时**，超过会被 clamp；该值同时决定 refresh token 时长\n  （7~30 天范围内）。\n\n响应体（加密后）字段（`status=ok` 时）：\n- `token`：Access Token（≤1 小时）\n- `refresh_token`：刷新令牌（一次性，用于无感续约）\n- `expires_in`：Access Token 实际有效期（秒）\n- `role` / `username` / `user_id`：账号信息",
+          "description": "使用用户名和密码登录。\n\n**注意：本接口不保证直接返回令牌。** 响应 `status` 字段有三种取值：\n- `ok`：直接返回 `token` / `refresh_token`（未启用两步验证）\n- `totp_required`：需再调用 `POST /auth/totp/verify` 提交验证码\n- `totp_setup_required`：需先调用 `POST /auth/totp/setup` 完成配置\n\n请求体（加密后）字段：\n- `username`：用户名\n- `password`：密码\n- `requested_ttl_seconds`（可选）：请求的 Access Token 有效期。\n  **服务端硬上限 1 小时**，超过会被 clamp。Refresh Token 由服务端统一\n  按 30 天滚动签发，不受该值影响。\n\n响应体（加密后）字段（`status=ok` 时）：\n- `token`：Access Token（≤1 小时）\n- `refresh_token`：刷新令牌（一次性，用于无感续约）\n- `expires_in`：Access Token 实际有效期（秒）\n- `role` / `username` / `user_id`：账号信息",
           "tag": "认证",
           "operationId": "login_api_v1_auth_login_post",
           "plain": false,

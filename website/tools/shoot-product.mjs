@@ -194,6 +194,9 @@ try {
     };
 
     console.log('开始登录流程…');
+    // v1.11.3 起 Web 端服务端地址为**必填完整地址**（不再默认同源），
+    // 不填直接点「连接服务端」会停在 connect 步骤，后续拿不到账号密码输入框。
+    await fill('input[type="text"]', BASE);
     await clickByText('连接服务端');
     await sleep(3000);
 

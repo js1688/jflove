@@ -9,11 +9,13 @@ import { InfoBar, KVTable, PageHead, SectionTitle } from '../components/ui';
  * 因此本页内容**取自** `文档记录/版本发布记录/v<当前版本>.md` 的公开结论，
  * 并且**只在有真实记录时才写**，不编造变更条目。
  *
- * 已知的可核对事实（v1.10.21）：
- *   - 无接口增删（OpenAPI 75 个操作与上一版一致）
+ * 已知的可核对事实（v1.11.3）：
+ *   - 无接口增删（OpenAPI 90 个操作 / 12 个分组，与上一版一致）
  *   - 加密协议版本未变（X-Encrypted-Stream: v1）
  *   - 无 DDL 变更
- *   - 用户可见变化在 SSH 认证，不涉及 HTTP 接口
+ *   - 接口层语义变化在令牌：Access Token ≤1 小时硬上限、Refresh Token 30 天滚动续期
+ *     （依据 `文档记录/版本发布记录/v1.11.3.md:11` 与
+ *      `jflove-server/src/controllers/auth_controller.py:122-123` 的接口描述）
  */
 export function ApiAnnouncementsPage() {
   return (
@@ -38,16 +40,20 @@ export function ApiAnnouncementsPage() {
             />
             <KVTable
               rows={[
-                ['接口增删', '无。本次发布 OpenAPI 仍为 75 个操作 / 12 个分组。'],
+                ['接口增删', `无。本次发布 OpenAPI 仍为 ${openapi.total} 个操作 / 12 个分组。`],
                 ['加密协议', '未变，仍为 X-Encrypted-Stream: v1（ChaCha20-Poly1305 信封）。'],
                 ['数据库变更', '无 DDL。升级不需要执行任何迁移脚本。'],
                 [
-                  '客户端要求',
-                  '三端可独立升级，无强制同步升级要求。',
+                  '令牌有效期语义',
+                  'Access Token 硬上限 1 小时（超出按服务端上限截断）；Refresh Token 固定 30 天滚动续期，且一次性轮换。客户端应在 Access Token 到期前主动调用 POST /auth/refresh，不要等 401 后重试。',
                 ],
                 [
-                  '用户可见变化',
-                  '本次变化集中在 SSH 远程连接的认证流程（多步认证共用一条 ssh-userauth 会话），不涉及 HTTP 接口。',
+                  '请求参数影响',
+                  'POST /auth/login 的 requested_ttl_seconds 只影响 Access Token，不再影响 Refresh Token 时长。旧客户端删掉有效期选择即可，无需改接口调用。',
+                ],
+                [
+                  '客户端要求',
+                  '三端可独立升级；旧客户端仍可登录，只是不再能自定义会话时长。',
                 ],
               ]}
             />
