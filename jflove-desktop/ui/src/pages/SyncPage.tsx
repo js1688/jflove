@@ -28,7 +28,6 @@ import {
   Switch,
   toast,
 } from '../components/ui';
-import { diskService } from '../services/disk-service';
 import { onBridgeEvent } from '../utils/desktop-bridge';
 import { fileService } from '../services/file-service';
 import {
@@ -166,8 +165,10 @@ export function SyncPage() {
 
   useEffect(() => {
     void loadMounts();
-    diskService
-      .listAllDisks()
+    // 普通用户也可访问的用户级磁盘接口（/api/v1/files/disks）。
+    // 旧实现用管理员接口 /api/v1/virtual-disks，403 被 catch 吞掉 ⇒ 下拉恒为空。
+    fileService
+      .listDisks()
       .then((rows) => setDisks(rows.map((d) => ({ id: d.id, name: d.name }))))
       .catch(() => {});
   }, [loadMounts]);
@@ -226,7 +227,7 @@ export function SyncPage() {
     let available = disks;
     if (available.length === 0) {
       try {
-        const rows = await diskService.listAllDisks();
+        const rows = await fileService.listDisks();
         available = rows.map((d) => ({ id: d.id, name: d.name }));
         setDisks(available);
       } catch {

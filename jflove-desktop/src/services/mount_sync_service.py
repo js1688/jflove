@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import os
 import stat
-import tempfile
 import threading
 import time
 
@@ -780,31 +779,60 @@ def release_file(mount: dict, rel_path: str) -> dict:
     return {"removed": removed}
 
 
-def _fetch_content(mount: dict, rel_path: str) -> bytes:
+def _remote_rel(mount: dict, rel_path: str) -> str:
+    """相对挂载点根的路径 → 磁盘内完整相对路径"""
+    return "/".join(p for p in [_prefix_of(mount), rel_path] if p)
+
+
+def _fetch_range(mount: dict, rel_path: str, offset: int, length: int) -> bytes:
     """
-    系统挂载回调用：取远端文件完整内容（经加密下载通道）。
+    CfAPI 水合回调：只取平台要求的那一段（v1.11.4）。
+
+    旧实现每次回调都下载**整个文件**并套 8 秒超时，慢链路下大文件必定超时，
+    表现为「文件打不开 / 像不完整」。改成区间取数后，单次传输量 =
+    `RequiredLength`，不再受文件总大小拖累。
 
     :param mount: 挂载点配置
     :param rel_path: 相对挂载点根的路径
-    :returns: 文件字节
+    :param offset: 起始偏移
+    :param length: 期望字节数
+    :returns: 该区间明文（文件尾可能短于 length）
     """
-    remote_rel = "/".join(p for p in [_prefix_of(mount), rel_path] if p)
-    fd, tmp = tempfile.mkstemp(prefix="jflove_vfs_")
-    os.close(fd)
+    remote_rel = _remote_rel(mount, rel_path)
     with _state_lock:
         _hydrating.setdefault(mount["id"], set()).add(rel_path)
     try:
-        file_service.download_file(int(mount["disk_id"]), remote_rel, tmp)
+        data = file_service.download_range(
+            int(mount["disk_id"]), remote_rel, offset, length,
+        )
         _mark_fetched(mount["id"], rel_path)
-        with open(tmp, "rb") as f:
-            return f.read()
+        return data
     finally:
         with _state_lock:
             _hydrating.get(mount["id"], set()).discard(rel_path)
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
+
+
+def _download_to_local(mount: dict, rel_path: str, dest: str) -> None:
+    """
+    FUSE 水合回调：把远端文件**流式写入**目标路径（v1.11.4）。
+
+    旧实现先下载到临时文件、整块读进内存、再写第二遍；大文件既慢又可能
+    MemoryError。`file_service.download_file` 本身就是「边解密边写
+    `<dest>.part`，完成后原子改名」，直接复用即可。
+
+    :param mount: 挂载点配置
+    :param rel_path: 相对挂载点根的路径
+    :param dest: 目标绝对路径（必须是**底层真实路径**，不能是 FUSE 视图）
+    """
+    remote_rel = _remote_rel(mount, rel_path)
+    with _state_lock:
+        _hydrating.setdefault(mount["id"], set()).add(rel_path)
+    try:
+        file_service.download_file(int(mount["disk_id"]), remote_rel, dest)
+        _mark_fetched(mount["id"], rel_path)
+    finally:
+        with _state_lock:
+            _hydrating.get(mount["id"], set()).discard(rel_path)
 
 
 def enable_vfs(mount: dict) -> bool:
@@ -829,7 +857,8 @@ def enable_vfs(mount: dict) -> bool:
     vfs = mount_vfs.create_mount(
         mid,
         mount["local_path"],
-        lambda rel: _fetch_content(mount, rel),
+        fetch_range=lambda rel, off, ln: _fetch_range(mount, rel, off, ln),
+        download_to=lambda rel, dest: _download_to_local(mount, rel, dest),
         listing=lambda: mount_index.list_files(mid),
         on_local_change=lambda rel: note_local_change(mid, rel),
     )

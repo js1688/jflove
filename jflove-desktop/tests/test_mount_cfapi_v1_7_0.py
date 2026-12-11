@@ -128,3 +128,46 @@ def test_状态码():
     """STATUS_SUCCESS=0、STATUS_UNSUCCESSFUL=0xC0000001（平台会转成 CLOUD_FILE_UNSUCCESSFUL）"""
     assert mc._STATUS_SUCCESS == 0
     assert mc._STATUS_UNSUCCESSFUL & 0xFFFFFFFF == 0xC0000001
+
+
+# ── v1.11.4：根目录可写标志 + 区间水合 ────────────────────────
+
+def test_注册标志值():
+    """cfapi.h: UPDATE=0x1 / DISABLE_ON_DEMAND_POPULATION_ON_ROOT=0x2 / MARK=0x4
+
+    0x2 是「根目录可写」的关键：缺它时同步根自身是脱水占位目录，
+    在根下新建文件会返回 ERROR_CANT_RESOLVE_FILENAME(0x80070781)。
+    """
+    assert mc.CF_REGISTER_FLAG_UPDATE == 0x00000001
+    assert mc.CF_REGISTER_FLAG_DISABLE_ON_DEMAND_POPULATION_ON_ROOT == 0x00000002
+    assert mc.CF_REGISTER_FLAG_MARK_IN_SYNC_ON_ROOT == 0x00000004
+    assert mc.FETCH_DATA_TIMEOUT_SECONDS >= 60.0, "不能再沿用 8 秒整文件时限"
+
+
+def test_区间回调优先_只取所需段():
+    """生产路径：fetch_range 被调用，参数与平台要求一致，不整文件取数"""
+    root = tempfile.mkdtemp(prefix="jflove_cfapi_range_")
+    calls: list[tuple[str, int, int]] = []
+
+    def fetch_range(rel: str, offset: int, length: int) -> bytes:
+        calls.append((rel, offset, length))
+        return b"abc"
+
+    mount = mc.WinCfapiMount("test-range", root, fetch_range=fetch_range)
+    try:
+        assert mount._fetch_with_timeout("x.bin", 3, 5) == b"abc"
+        assert calls == [("x.bin", 3, 5)]
+    finally:
+        mount._pool.shutdown(wait=False)
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def test_无区间回调时整文件切片_兼容旧调用():
+    """只传 fetch 的旧调用/单测仍按 offset/length 切片，行为不变"""
+    root = tempfile.mkdtemp(prefix="jflove_cfapi_fallback_")
+    mount = mc.WinCfapiMount("test-fallback", root, lambda rel: b"0123456789")
+    try:
+        assert mount._fetch_with_timeout("x", 2, 3) == b"234"
+    finally:
+        mount._pool.shutdown(wait=False)
+        shutil.rmtree(root, ignore_errors=True)

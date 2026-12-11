@@ -971,6 +971,90 @@ def download_file(
     return written
 
 
+def download_range(
+    disk_id: int,
+    rel_path: str,
+    offset: int,
+    length: int,
+) -> bytes:
+    """
+    下载文件的指定字节区间（v1.11.4，供 CfAPI 按需水合使用）。
+
+    为什么必须按区间：整文件下载在慢链路下会超过云文件回调的等待上限，
+    平台会把「文件打不开」表现为请求超时（大文件尤其明显）；按区间后
+    单次只需传输平台要求的那一段。
+
+    实现：`/api/v1/files/download` 支持 `range_start`（服务端从该偏移开始
+    流式返回，帧格式不变），本函数逐帧解密后**读满 length 即关闭连接**。
+    服务端同时返回 `X-Stream-Offset` / `X-Stream-Total`，用于校验区间起点
+    与文件尾（避免把错位数据当成有效内容）。
+
+    :param disk_id: 虚拟磁盘 ID
+    :param rel_path: 磁盘内相对路径
+    :param offset: 起始字节偏移（0 起）
+    :param length: 期望字节数（<= 0 时返回空）
+    :returns: 解密后的明文字节（长度 = min(length, 文件剩余字节)）
+    :raises ApiError: 无权限 / 文件不存在等 HTTP 错误（416 视为已到文件尾）
+    :raises ValueError: 服务端未按请求偏移返回，或数据不完整
+    """
+    offset = max(0, int(offset or 0))
+    length = int(length or 0)
+    if length <= 0:
+        return b""
+
+    try:
+        resp = http_client.stream_request("GET", "/api/v1/files/download", {
+            "disk_id": disk_id,
+            "path": rel_path,
+            "range_start": offset,
+        })
+    except ApiError as exc:
+        if int(getattr(exc, "status_code", 0) or 0) == 416:
+            # 起始偏移越界（平台在文件尾附近请求）：按空区间返回
+            return b""
+        raise
+
+    try:
+        server_offset = _header_int(resp, "X-Stream-Offset", -1)
+        total = _header_int(resp, "X-Stream-Total", -1)
+        if server_offset >= 0 and server_offset != offset:
+            raise ValueError(
+                f"服务端未按请求偏移返回（要求 {offset}，实际 {server_offset}）"
+            )
+        if total >= 0:
+            remaining = total - offset
+            if remaining <= 0:
+                return b""
+            want = min(length, remaining)
+        else:
+            want = length
+
+        out = bytearray()
+        raw = resp.raw
+        while len(out) < want:
+            plaintext = parse_stream_frame(raw, session_manager.session_key)
+            if plaintext is None:
+                break  # 流结束
+            take = plaintext[: want - len(out)]
+            out.extend(take)
+        if len(out) < want:
+            raise ValueError(f"区间下载不完整（{len(out)}/{want} 字节）")
+        return bytes(out)
+    finally:
+        resp.close()
+
+
+def _header_int(resp, name: str, default: int) -> int:
+    """从响应头取整数（缺失/非法时返回 default）"""
+    raw = resp.headers.get(name)
+    if raw is None:
+        return default
+    try:
+        return int(str(raw).strip())
+    except (TypeError, ValueError):
+        return default
+
+
 def get_preview_bytes(disk_id: int, rel_path: str) -> bytes:
     """
     获取文件预览内容（原始字节）。

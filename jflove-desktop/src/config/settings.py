@@ -16,7 +16,7 @@ from pathlib import Path
 
 # ── 应用基本信息 ──────────────────────────────────────
 APP_NAME = "JFLove"
-APP_VERSION = "1.11.3"
+APP_VERSION = "1.11.4"
 APP_ORG = "JFLove"
 
 # 登录有效期下拉已移除（v1.11.3）：会话时长统一由服务端

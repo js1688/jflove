@@ -30,8 +30,9 @@ FUSE 的 stat 会命中索引、对所有在线文件都返回文件类型；必
   - **删除 / 删目录不通知**：本地删除只代表「释放本地缓存」，绝不回传远端
     （远端删除只能在文件管理页做）。
 
-限制（与 CfAPI 一致，如实登记）：
-  - `fetch` 取的是**整文件**，大文件会整体进内存；后续应改为按 4MB 范围拉取。
+限制：
+  - 生产路径用 `download_to` **流式写盘**（边解密边写 `<文件>.part` 再原子改名），
+    不再把整个文件读进内存；`fetch`（整文件→bytes）只保留给单测/兼容调用。
 """
 
 from __future__ import annotations
@@ -64,6 +65,8 @@ except Exception:  # noqa: BLE001 - 纯 Linux 可选依赖
 
 
 _FETCH = Callable[[str], bytes]
+#: `download_to(rel_path, dest)`：把远端文件**流式**写到 dest（生产路径）
+_DOWNLOAD_TO = Callable[[str, str], None]
 _LISTING = Callable[[], list[dict]]
 
 #: 索引快照的有效期（秒）：避免每次 getattr/readdir 都查一次 sqlite
@@ -160,7 +163,8 @@ class _FuseOps(_FuseOperations):
     def getattr(self, path, fh=None):  # noqa: ANN001, ANN201
         real = self._real(path)
         try:
-            st = os.stat(real)
+            # lstat 而非 stat：目录里可能有用户创建的符号链接（cp -a / tar 场景）
+            st = os.lstat(real)
             # 必须显式带 uid/gid：fusepy 缺省填 0，否则已缓存文件在 `ls -l` 里显示成 root
             return {
                 "st_mode": st.st_mode,
@@ -346,6 +350,45 @@ class _FuseOps(_FuseOperations):
             self._owner.note_change(self._rel(new))
         return 0
 
+    # ── 链接（v1.11.4：cp -a / rsync -a / tar 解包会用到）────
+
+    def symlink(self, target, source):  # noqa: ANN001, ANN201
+        """
+        创建符号链接：只落本地缓存，不参与远端同步。
+
+        注意 fusepy 的实参顺序与 POSIX 相反：`target` 是**新建链接的路径**，
+        `source` 才是链接指向的内容（见 fusepy `Operations.symlink`）。
+        """
+        real = self._real(target)
+        os.makedirs(os.path.dirname(real), exist_ok=True)
+        try:
+            os.symlink(source, real)
+        except OSError as e:
+            raise _FuseOSError(e.errno or errno.EIO) from e
+        return 0
+
+    def readlink(self, path):  # noqa: ANN001, ANN201
+        """读取符号链接目标（内核解析路径时调用）"""
+        real = self._real(path)
+        try:
+            return os.readlink(real)
+        except OSError as e:
+            raise _FuseOSError(e.errno or errno.EINVAL) from e
+
+    def link(self, target, source):  # noqa: ANN001, ANN201
+        """
+        创建硬链接。fusepy 的实参顺序同样与 POSIX 相反：
+        `target` 是**新链接路径**，`source` 是已存在的文件。
+        """
+        real_new = self._real(target)
+        real_old = self._real(source)
+        os.makedirs(os.path.dirname(real_new), exist_ok=True)
+        try:
+            os.link(real_old, real_new)
+        except OSError as e:
+            raise _FuseOSError(e.errno or errno.EIO) from e
+        return 0
+
 
 def _owner() -> tuple[int, int]:
     """合成属性用的属主（必须是当前用户，否则 `ls -l` 全是 root）"""
@@ -391,22 +434,26 @@ class LinuxFuseMount:
 
     :param mount_id: 挂载点 ID
     :param sync_root: 本地目录（必须可创建；挂载后成为 FUSE 视图）
-    :param fetch: `fetch(rel_path) -> bytes`，按相对路径取远端完整内容
+    :param fetch: `fetch(rel_path) -> bytes`，整文件取数（兼容路径 / 单测）
     :param listing: `listing() -> list[dict]`，返回索引条目
                     （`rel_path` / `size` / `mtime` / `is_dir`），用于补足在线文件
+    :param download_to: `download_to(rel_path, dest)`，流式下载到 dest
+                        （生产路径：避免整文件进内存）
     """
 
     def __init__(
         self,
         mount_id: str,
         sync_root: str,
-        fetch: _FETCH,
+        fetch: _FETCH | None = None,
         listing: _LISTING | None = None,
         on_local_change: Callable[[str], None] | None = None,
+        download_to: _DOWNLOAD_TO | None = None,
     ):
         self.mount_id = mount_id
         self.sync_root = os.path.abspath(sync_root)
         self._fetch = fetch
+        self._download_to = download_to
         self._listing = listing
         self._on_local_change = on_local_change
         # 正在被写入的相对路径（写入期间不参与上传，避免把半截文件传上去）
@@ -695,6 +742,22 @@ class LinuxFuseMount:
         lock = self._lock_for(rel)
         with lock:
             if os.path.isfile(real):
+                return
+            if self._download_to is not None:
+                # 生产路径（v1.11.4）：流式下载到 `real.part` 再原子改名，
+                # 不再把整个文件读进内存（大文件会占满内存/拖慢首次打开）。
+                os.makedirs(os.path.dirname(real), exist_ok=True)
+                try:
+                    self._download_to(rel, real)
+                except Exception as e:  # noqa: BLE001
+                    logger.warning("水合失败 rel=%s: %s", rel, type(e).__name__)
+                    raise _FuseOSError(errno.EIO) from e
+                mtime = float(entry.get("mtime") or 0)
+                if mtime:
+                    try:
+                        os.utime(real, (mtime, mtime))
+                    except OSError:
+                        pass
                 return
             try:
                 data = self._fetch(rel)

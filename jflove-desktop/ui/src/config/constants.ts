@@ -8,7 +8,7 @@
 export const APP_NAME = 'JFLove';
 
 /** 版本号 */
-export const APP_VERSION = '1.11.3';
+export const APP_VERSION = '1.11.4';
 
 /**
  * 默认服务端地址。

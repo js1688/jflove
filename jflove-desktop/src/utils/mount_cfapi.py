@@ -68,6 +68,22 @@ CF_CONNECT_FLAG_NONE = 0
 CF_CREATE_FLAG_NONE = 0
 CF_CONVERT_FLAG_MARK_IN_SYNC = 1
 CF_CONVERT_FLAG_DEHYDRATE = 2
+
+#: 注册标志（cfapi.h）。**0x2 是根目录可写的关键**：不加它时同步根自身会参与
+#: 「按需填充」，被平台标记成脱水占位目录（FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS），
+#: 在该根下直接新建文件/目录会被拒绝为 ERROR_CANT_RESOLVE_FILENAME(0x80070781)；
+#: 子目录是普通目录所以能写 —— 表现为「根目录放不进文件、跟堡垒一样」。
+#: 0x1 用于更新**已存在**的旧注册：plain register 对已注册根会返回成功但**不改 flags**。
+CF_REGISTER_FLAG_UPDATE = 0x00000001
+CF_REGISTER_FLAG_DISABLE_ON_DEMAND_POPULATION_ON_ROOT = 0x00000002
+CF_REGISTER_FLAG_MARK_IN_SYNC_ON_ROOT = 0x00000004
+
+#: 单次水合回调的等待上限（秒）。
+#: 真机实测（v1.11.4 复现）：顺序读时平台可能一次要求**整个文件**
+#: （如 16MB 的 `RequiredLength` 就是 16MB），因此不能沿用旧的 8 秒；
+#: 平台自身约 120 秒超时，这里取同一量级，让慢链路（如 300KB/s 下的 15MB≈50s）
+#: 有机会传完，又不至于让系统线程无限等待。
+FETCH_DATA_TIMEOUT_SECONDS = 120.0
 _GENERIC_READ_WRITE = 0x80000000 | 0x40000000
 #: 脱水占位的文件属性标记（Windows 10+）：置位表示「内容不在本地，读取时需回调水合」
 _FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS = 0x400000
@@ -360,20 +376,25 @@ class WinCfapiMount:
     单个挂载点的 CfAPI 会话。
 
     :param sync_root: 本地缓存目录（必须已存在）
-    :param fetch: `fetch(rel_path) -> bytes`，按相对路径取远端完整内容
+    :param fetch: `fetch(rel_path) -> bytes`，取**整个文件**（兼容旧调用与单测）
+    :param fetch_range: `fetch_range(rel_path, offset, length) -> bytes`，
+                        按平台要求的区间取数。**生产必须传它**：整文件取数在慢链路
+                        下会超过回调时限，导致大文件永远打不开
     """
 
     def __init__(
         self,
         mount_id: str,
         sync_root: str,
-        fetch: Callable[[str], bytes],
+        fetch: Callable[[str], bytes] | None = None,
         on_local_change: Callable[[str], None] | None = None,
+        fetch_range: Callable[[str, int, int], bytes] | None = None,
     ):
         # on_local_change 在 CfAPI 下不使用（没有写入回调），保留参数以统一工厂契约
         self.mount_id = mount_id
         self.sync_root = os.path.abspath(sync_root)
         self._fetch = fetch
+        self._fetch_range = fetch_range
         self._connection_key = 0
         self._registered = False
         self._connected = False
@@ -427,19 +448,32 @@ class WinCfapiMount:
         policies.Hydration.Primary = 1  # PROGRESSIVE
         policies.Population.Primary = 1  # FULL
 
+        # 关键修复（v1.11.4）：
+        #   ① 注册必须带 CF_REGISTER_FLAG_DISABLE_ON_DEMAND_POPULATION_ON_ROOT，
+        #      否则同步根自身是「按需填充」的脱水占位目录，根下无法新建；
+        #   ② 对**已存在**的旧注册，plain register 会返回成功但不更新 flags，
+        #      必须再用 CF_REGISTER_FLAG_UPDATE 更新一次（实测 flags 0→2 生效）。
+        register_flags = CF_REGISTER_FLAG_DISABLE_ON_DEMAND_POPULATION_ON_ROOT
         hr = _cldapi.CfRegisterSyncRoot(
-            self.sync_root, ctypes.byref(reg), ctypes.byref(policies), 0, None,
+            self.sync_root, ctypes.byref(reg), ctypes.byref(policies),
+            register_flags, None,
         )
         if hr < 0:
-            # 上一次异常退出会留下仍然有效的注册（进程被杀时来不及注销）。
-            # 这种情况下**不要直接放弃**：直接连上去，否则整个挂载点会降级成
-            # 应用内视图，直到用户手动清理注册表项。
             logger.warning(
-                "CfRegisterSyncRoot 未成功 mount=%s hr=0x%08X（尝试直接连接已存在的注册）",
+                "CfRegisterSyncRoot 未成功 mount=%s hr=0x%08X（尝试更新已存在的注册）",
                 self.mount_id, hr & 0xFFFFFFFF,
             )
-        else:
-            self._registered = True
+        hr_update = _cldapi.CfRegisterSyncRoot(
+            self.sync_root, ctypes.byref(reg), ctypes.byref(policies),
+            register_flags | CF_REGISTER_FLAG_UPDATE, None,
+        )
+        if hr_update < 0:
+            logger.warning(
+                "CfRegisterSyncRoot 更新未成功 mount=%s hr=0x%08X（沿用现有注册）",
+                self.mount_id, hr_update & 0xFFFFFFFF,
+            )
+        # 任一路成功都说明注册可用；失败时仍尝试连接（旧注册可能仍然有效）
+        self._registered = hr >= 0 or hr_update >= 0
 
         key = ctypes.c_longlong(0)
         hr = _cldapi.CfConnectSyncRoot(
@@ -606,8 +640,9 @@ class WinCfapiMount:
             chunk = b""
             status = _STATUS_SUCCESS
             try:
-                data = self._fetch_with_timeout(rel)
-                chunk = data[offset: offset + length]
+                if length > 0:
+                    # 生产路径：只取平台要求的那一段，不再整文件下载
+                    chunk = self._fetch_with_timeout(rel, offset, length)
             except Exception as e:  # noqa: BLE001 - 远端不可达必须快速失败
                 status = _STATUS_UNSUCCESSFUL
                 logger.warning("水合失败 rel=%s: %s", rel, type(e).__name__)
@@ -729,10 +764,35 @@ class WinCfapiMount:
         op.RequestKey = info.RequestKey
         return op
 
-    def _fetch_with_timeout(self, rel: str, timeout: float = 8.0) -> bytes:
-        """在线程池里取内容并限时，避免系统线程被慢请求长期占用"""
-        future: Future = self._pool.submit(self._fetch, rel)
-        return future.result(timeout=timeout)
+    def _fetch_with_timeout(
+        self,
+        rel: str,
+        offset: int = 0,
+        length: int = 0,
+        timeout: float = FETCH_DATA_TIMEOUT_SECONDS,
+    ) -> bytes:
+        """
+        在线程池里取**平台要求的区间**并限时，避免系统线程被慢请求长期占用。
+
+        - 有 `fetch_range`（生产）⇒ 只下载 `[offset, offset+length)`；
+        - 只有 `fetch`（旧调用/单测）⇒ 整文件下载后切片，保持兼容。
+        """
+        if self._fetch_range is not None:
+            future: Future = self._pool.submit(self._fetch_range, rel, offset, length)
+        elif self._fetch is not None:
+            future = self._pool.submit(self._fetch, rel)
+        else:
+            raise ValueError("未提供 fetch_range / fetch")
+        try:
+            data = future.result(timeout=timeout)
+        except TimeoutError:
+            # 超时后不再等它；区间取数本身很小，后台线程会自行结束
+            future.cancel()
+            raise
+        if self._fetch_range is None and length > 0:
+            # 兼容路径：整文件下载后只回平台要的那一段
+            return data[offset: offset + length]
+        return data
 
     def _identity_of(self, info: _CF_CALLBACK_INFO) -> str:
         """从 FileIdentity 读回相对路径（创建占位时写入的 UTF-8 路径）"""

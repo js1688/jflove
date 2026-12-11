@@ -263,7 +263,10 @@ def test_水合期间标记为下载中(mount, monkeypatch):
 
     monkeypatch.setattr(file_service, "download_file", slow_download)
 
-    worker = threading.Thread(target=sync._fetch_content, args=(mount, "big.bin"))
+    dest = sync._backing_path(mount, "big.bin")
+    worker = threading.Thread(
+        target=sync._download_to_local, args=(mount, "big.bin", dest),
+    )
     worker.start()
     assert started.wait(timeout=5)
 

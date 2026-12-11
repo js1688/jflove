@@ -224,3 +224,56 @@ def test_恢复已启用挂载点_跳过停用与异常(monkeypatch):
     ])
     assert called == ["ok", "bad", "slow"]
     assert result == {"restored": 1, "failed": 2}
+
+
+def test_水合走流式写盘(monkeypatch=None):
+    """v1.11.4：生产路径用 download_to 直接写目标文件，不把整文件读进内存"""
+    root = tempfile.mkdtemp(prefix="jflove_fuse_stream_")
+    calls: list[tuple[str, str]] = []
+
+    def download_to(rel: str, dest: str) -> None:
+        calls.append((rel, dest))
+        with open(dest, "wb") as f:
+            f.write(_CONTENT)
+
+    vfs = mount_fuse.LinuxFuseMount(
+        "test-stream", root, download_to=download_to,
+        listing=lambda: _rows(len(_CONTENT)),
+    )
+    assert vfs.start() is True
+    try:
+        with open(os.path.join(root, "docs/a.txt"), "rb") as f:
+            assert f.read() == _CONTENT
+        assert calls and calls[0][0] == "docs/a.txt"
+        assert calls[0][1].startswith("/proc/self/fd/"), "必须写底层真实路径"
+        assert os.path.getmtime(os.path.join(root, "docs/a.txt")) == pytest.approx(
+            1700000000.0, abs=2,
+        ), "水合后应还原索引里的 mtime"
+    finally:
+        vfs.stop()
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def test_符号链接与硬链接可用():
+    """v1.11.4：cp -a / rsync -a / tar 解包依赖 symlink/link，不能再返回 EROFS"""
+    root = tempfile.mkdtemp(prefix="jflove_fuse_link_")
+    vfs = mount_fuse.LinuxFuseMount(
+        "test-link", root, lambda rel: _CONTENT, listing=lambda: _rows(len(_CONTENT)),
+    )
+    assert vfs.start() is True
+    try:
+        local = os.path.join(root, "docs/local.txt")
+        with open(local, "w", encoding="utf-8") as f:
+            f.write("x")
+
+        link = os.path.join(root, "docs/link.txt")
+        os.symlink("local.txt", link)
+        assert os.readlink(link) == "local.txt"
+
+        hard = os.path.join(root, "docs/hard.txt")
+        os.link(local, hard)
+        assert os.path.isfile(hard)
+        assert os.lstat(link).st_mode & 0o170000 == 0o120000, "符号链接类型要正确"
+    finally:
+        vfs.stop()
+        shutil.rmtree(root, ignore_errors=True)

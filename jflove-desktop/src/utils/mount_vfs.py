@@ -29,6 +29,8 @@ import sys
 from typing import Callable
 
 _FETCH = Callable[[str], bytes]
+_FETCH_RANGE = Callable[[str, int, int], bytes]
+_DOWNLOAD_TO = Callable[[str, str], None]
 _LISTING = Callable[[], list[dict]]
 
 
@@ -56,18 +58,22 @@ def is_available() -> bool:
 def create_mount(
     mount_id: str,
     sync_root: str,
-    fetch: _FETCH,
+    fetch: _FETCH | None = None,
     listing: _LISTING | None = None,
     on_local_change: Callable[[str], None] | None = None,
+    fetch_range: _FETCH_RANGE | None = None,
+    download_to: _DOWNLOAD_TO | None = None,
 ):
     """
     按平台创建挂载会话。
 
     :param mount_id: 挂载点 ID（仅用于日志与文件名）
     :param sync_root: 本地目录（FUSE 下即挂载点；CfAPI 下即 sync root）
-    :param fetch: `fetch(rel_path) -> bytes`，取远端完整内容
+    :param fetch: `fetch(rel_path) -> bytes`，取远端完整内容（兼容路径）
     :param listing: 索引查询回调（FUSE 用来补足未缓存的在线文件；CfAPI 不需要）
     :param on_local_change: 本地新增 / 修改回调（FUSE 用它驱动自动上传）
+    :param fetch_range: `fetch_range(rel, offset, length) -> bytes`（CfAPI 区间水合）
+    :param download_to: `download_to(rel, dest)`，把远端文件流式写到 dest（FUSE 水合）
     :raises RuntimeError: 当前平台没有可用的挂载后端
     """
     name = backend()
@@ -75,7 +81,8 @@ def create_mount(
         from src.utils.mount_cfapi import WinCfapiMount
 
         return WinCfapiMount(
-            mount_id, sync_root, fetch, on_local_change=on_local_change,
+            mount_id, sync_root, fetch,
+            on_local_change=on_local_change, fetch_range=fetch_range,
         )
     if name == "fuse":
         from src.utils.mount_fuse import LinuxFuseMount
@@ -83,6 +90,7 @@ def create_mount(
         return LinuxFuseMount(
             mount_id, sync_root, fetch,
             listing=listing, on_local_change=on_local_change,
+            download_to=download_to,
         )
     raise RuntimeError("当前平台不支持系统级挂载")
 
