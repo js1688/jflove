@@ -158,6 +158,12 @@ try {
     };
 
     // ── 第一步：登录页（未登录状态） ──
+    // 先落到同源页面并清空 Web 存储：浏览器 profile 虽每次新建，但站点会从
+    // localStorage 恢复旧会话/旧令牌 ⇒ 直接进 /login 会被重定向到 /files 并报
+    // 「[401] 令牌无效或已过期」（实测踩过）。清空后才拿得到真正的登录页。
+    await send('Page.navigate', { url: `${BASE}/login` });
+    await sleep(1500);
+    await evaluate('(() => { try { localStorage.clear(); sessionStorage.clear(); } catch (e) {} return 1; })()');
     await send('Page.navigate', { url: `${BASE}/login` });
     await sleep(3000);
     await shoot('login');
