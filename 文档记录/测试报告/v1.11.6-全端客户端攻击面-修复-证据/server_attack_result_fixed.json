@@ -1,0 +1,103 @@
+{
+ "server": "http://127.0.0.1:8989",
+ "time": "2026-12-16 09:40:32",
+ "results": [
+  {
+   "check": "whitelist_plain",
+   "ok": true,
+   "expected_match": true,
+   "expect": "fixed",
+   "invariant": true,
+   "detail": "health=200/False admin-exists=200/False key-exchange=200/plain"
+  },
+  {
+   "check": "business_envelope",
+   "ok": true,
+   "expected_match": true,
+   "expect": "fixed",
+   "invariant": true,
+   "detail": "status=200 envelope=True disks=1"
+  },
+  {
+   "check": "error_envelope",
+   "ok": true,
+   "expected_match": true,
+   "expect": "fixed",
+   "invariant": true,
+   "detail": "status=404 envelope=True detail={'detail': 'Not Found'}"
+  },
+  {
+   "check": "tamper_rejected",
+   "ok": true,
+   "expected_match": true,
+   "expect": "fixed",
+   "invariant": true,
+   "detail": "status=400 detail={'detail': '请求解密失败'}"
+  },
+  {
+   "check": "replay_create_disk",
+   "ok": false,
+   "expected_match": true,
+   "expect": "fixed",
+   "invariant": false,
+   "detail": "first=200 second=400 rows=1 name=REDO-REPLAY-1797385230",
+   "name": "REDO-REPLAY-1797385230"
+  },
+  {
+   "check": "empty_body_logout_dos",
+   "ok": false,
+   "expected_match": true,
+   "expect": "fixed",
+   "invariant": false,
+   "detail": "logout=400 before=200 after=200"
+  },
+  {
+   "check": "unauth_refresh_dos",
+   "ok": false,
+   "expected_match": true,
+   "expect": "fixed",
+   "invariant": false,
+   "detail": "exception RuntimeError: key-exchange failed: 400 {\"detail\":\"刷新会话需要旧会话密钥证明\"}"
+  },
+  {
+   "check": "docs_exposed",
+   "ok": false,
+   "expected_match": true,
+   "expect": "fixed",
+   "invariant": false,
+   "detail": "docs=404 redoc=404 openapi=404 paths=0"
+  },
+  {
+   "check": "stream_header_leak",
+   "ok": false,
+   "expected_match": true,
+   "expect": "fixed",
+   "invariant": false,
+   "detail": "status=200 X-Stream-Total=None real=150000"
+  },
+  {
+   "check": "stream_frame_crypto",
+   "ok": true,
+   "expected_match": true,
+   "expect": "fixed",
+   "invariant": true,
+   "detail": "status=200 sha_match=True frames=3 complete=True tamper_rejected=True"
+  },
+  {
+   "check": "upload_tmp_plaintext",
+   "ok": false,
+   "expected_match": true,
+   "expect": "fixed",
+   "invariant": false,
+   "detail": "chunk_status=200 temp_exists=True plaintext_on_disk=False path=/home/tanjun/文档/code/jflove/jflove-server/build/tmp/upload/9da267a0-4c30-4c0d-86bb-62ad7b8b2acd/000000.chunk"
+  },
+  {
+   "check": "token_ttl_info",
+   "ok": true,
+   "expected_match": true,
+   "expect": "fixed",
+   "invariant": true,
+   "detail": "jwt_ttl_seconds=3600 session_ttl_24h_in_settings=True"
+  }
+ ]
+}

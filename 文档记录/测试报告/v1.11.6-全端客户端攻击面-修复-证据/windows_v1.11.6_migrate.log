@@ -1,0 +1,11 @@
+[2026-12-16 15:00:10] [INFO] [src.utils.input_method] 输入法配置：win32 平台使用系统原生 IME（无需 Qt 环境变量）
+[2026-12-16 15:00:11] [INFO] [src.utils.single_instance] 单实例：本进程是首实例（server=jflove-JFLove-JFLove，pid=4184）
+[2026-12-16 15:00:11] [INFO] [__main__] 本地存储加密迁移：0 个文件已加密，1 个已加密，0 个失败
+[2026-12-16 15:00:12] [INFO] [src.ui.web_shell] 宿主默认动作处置完成：10/13 项（白名单按名解析）
+[2026-12-16 15:00:12] [INFO] [src.ui.media_overlay] 媒体浮层模式：child（QWebEngineView 原生子控件，坐标相对父控件）
+[2026-12-16 15:00:12] [INFO] [src.bridge.sync] 同步引擎已就绪
+[2026-12-16 15:00:12] [INFO] [src.bridge.transfer] 传输管理器已就绪
+[2026-12-16 15:00:12] [INFO] [src.components.terminal_host] 终端通道已启动：127.0.0.1:49786
+[2026-12-16 15:00:12] [INFO] [src.ui.tray] 系统托盘已就绪
+[2026-12-16 15:00:12] [INFO] [src.ui.web_shell] 粘贴归一化过滤器已挂到渲染 widget，只对该 widget 的按键生效
+[2026-12-16 15:00:12] [INFO] [__main__] JFLove 桌面应用已启动（v1.11.6，Web UI）

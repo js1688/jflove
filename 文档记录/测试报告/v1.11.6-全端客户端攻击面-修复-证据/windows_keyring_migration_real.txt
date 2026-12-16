@@ -1,0 +1,8 @@
+[2026-12-15 19:03:12] [INFO] [src.utils.local_crypto] �Ѱ� storage/.local-dek Ǩ�Ƶ�����ϵͳ��Կ�Ⲣɾ�����ļ�
+before_file_exists=True
+migrate_result={"migrated": true, "reason": "ok"}
+after_file_exists=False
+keyring_has_dek=True
+keyring_dek_matches=True
+dek_source=keyring
+ok=True

@@ -1,0 +1,5 @@
+RESULT=RUNTIME_ERROR
+MESSAGE=����ϵͳ��Կ�ⲻ���ã��������� JFLOVE_REQUIRE_KEYRING=1���ܾ��˻ر�����Կ�ļ�
+local_dek_exists=False
+keyring_required=True
+ok=True

@@ -23,7 +23,12 @@ Set-Content -Path 'C:\jf\run-app.cmd' -Value $cmd -Encoding ASCII
 'cmd-bytes: ' + (Get-Item 'C:\jf\run-app.cmd').Length
 
 schtasks /delete /tn JFApp /f 2>$null | Out-Null
-schtasks /create /tn JFApp /tr 'C:\jf\run-app.cmd' /sc once /st 23:59 /ru jf /rl highest /it /f | Out-Null
+# NOTE (v1.11.6): do NOT use `/rl highest` — an elevated token cannot write to
+# Windows Credential Manager as the interactive user (win32ctypes error 1312
+# "the requested logon session does not exist" / CredWrite fails), so the app
+# would fall back to storage/.local-dek and falsely look like a keyring defect.
+# Launch at the user's normal (medium) integrity level, same as double-clicking.
+schtasks /create /tn JFApp /tr 'C:\jf\run-app.cmd' /sc once /st 23:59 /ru jf /it /f | Out-Null
 # Retry: `schtasks /run` right after the interactive session starts can silently no-op
 # (task needs the console session to be fully up). Poll the CDP port and re-run the task
 # instead of failing the whole e2e on a race (hit on 2026-12-08 v1.11.2 release check).

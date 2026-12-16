@@ -1,0 +1,13 @@
+CHECK whitelist_plain PASS reproduced=True health=200/False admin-exists=200/False key-exchange=200/plain
+CHECK business_envelope PASS reproduced=True status=200 envelope=True disks=1
+CHECK error_envelope PASS reproduced=True status=404 envelope=True detail={'detail': 'Not Found'}
+CHECK tamper_rejected PASS reproduced=True status=400 detail={'detail': '请求解密失败'}
+CHECK replay_create_disk PASS reproduced=False first=200 second=400 rows=1 name=REDO-REPLAY-1797385230
+CHECK empty_body_logout_dos PASS reproduced=False logout=400 before=200 after=200
+CHECK unauth_refresh_dos PASS reproduced=False exception RuntimeError: key-exchange failed: 400 {"detail":"刷新会话需要旧会话密钥证明"}
+CHECK docs_exposed PASS reproduced=False docs=404 redoc=404 openapi=404 paths=0
+CHECK stream_header_leak PASS reproduced=False status=200 X-Stream-Total=None real=150000
+CHECK stream_frame_crypto PASS reproduced=True status=200 sha_match=True frames=3 complete=True tamper_rejected=True
+CHECK upload_tmp_plaintext PASS reproduced=False chunk_status=200 temp_exists=True plaintext_on_disk=False path=/home/tanjun/文档/code/jflove/jflove-server/build/tmp/upload/9da267a0-4c30-4c0d-86bb-62ad7b8b2acd/000000.chunk
+CHECK token_ttl_info PASS reproduced=True jwt_ttl_seconds=3600 session_ttl_24h_in_settings=True
+SUMMARY expect=fixed total=12 matched=12 fail=0

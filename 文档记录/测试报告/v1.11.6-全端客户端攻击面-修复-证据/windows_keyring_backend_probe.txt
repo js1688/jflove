@@ -1,0 +1,3 @@
+BACKEND=keyring.backends.Windows.WinVaultKeyring
+READBACK_OK=True
+DELETE_OK
