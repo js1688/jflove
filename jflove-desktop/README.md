@@ -638,6 +638,13 @@ jflove-desktop/
 
 会话密钥仅保存在内存中，程序重启后需重新进行密钥交换。
 
+v1.11.4 起客户端 **fail-closed**：`http_client` 按**请求路径**判断明文白名单
+（仅 `/health`、`/api/v1/auth/key-exchange`、`/api/v1/auth/admin-exists`）；
+其余接口的成功响应必须是可解开的信封，否则抛 `ApiError(502, "响应解密失败…")`，
+非白名单路径的明文错误 detail 也不展示（防中间人注入伪造数据）。
+请求明文自动注入 `_ts`/`_nonce` 防重放；密钥刷新需带旧会话密钥 `proof`；
+首次初始化管理员需引导口令；下载总大小与版本改由加密 meta 帧下发。
+
 ---
 
 ## 本地存储加密与账号安全（v1.11.2）
@@ -649,6 +656,14 @@ jflove-desktop/
 - **密钥来源**：优先操作系统密钥库（`keyring`：DPAPI / Keychain / Secret Service）；
   不可用时用 `storage/.local-dek`（0600）兜底 —— **仍然加密，不退化明文**。
   解密时依次尝试 keyring 与本地密钥文件（兼容历史数据与换机恢复）。
+- **v1.11.4 Windows keyring 打包修复**：`requirements.txt` 显式声明
+  `pywin32-ctypes`（Windows 后端），`build.py` 收集 `keyring` 子模块与数据，
+  并在产物里断言 `_internal/keyring/backends/Windows.py` / `win32ctypes` 存在
+  （上一版全新安装只带 dist-info，写不进凭据管理器 → 静默落 `.local-dek`）。
+  启动时 `migrate_local_dek_to_keyring()` 会把升级用户的旧 `.local-dek` 迁入
+  keyring 后删除（keyring 读回不一致则保留旧文件，不丢密钥）。
+  设置 `JFLOVE_REQUIRE_KEYRING=1` 时 keyring 不可用**拒绝降级**到本地密钥文件
+  （状态报告标 `keyring_required=true` 且 `ok=false`）。
 - **启动自动迁移**：`src/main.py` 在旧数据迁移后调用
   `migrate_storage_files(LOCAL_STORAGE_DIR)`，把遗留明文 JSON 就地转密文（幂等，失败只告警）。
 - **状态可验证**：设置页「账号」→「本地存储加密」展示算法 / 密钥来源 / 已加密文件数 /

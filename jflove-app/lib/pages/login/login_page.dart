@@ -29,6 +29,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _serverController = TextEditingController();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
+  /// v1.11.4：首次初始化管理员的一次性引导口令（服务端启动日志/文件）
+  final _bootstrapController = TextEditingController();
   bool _isLoading = false;
   String? _errorMsg;
 
@@ -197,6 +199,17 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             decoration: const InputDecoration(
                               labelText: '密码',
                               prefixIcon: Icon(Icons.lock_outline),
+                            ),
+                          ),
+                          SizedBox(height: t.s3),
+                          // v1.11.4：首次初始化管理员需一次性引导口令（非首次留空即可）
+                          TextField(
+                            controller: _bootstrapController,
+                            obscureText: true,
+                            decoration: const InputDecoration(
+                              labelText: '引导口令（首次初始化管理员时填写）',
+                              hintText: '服务端启动日志 / 服务端数据目录 init-admin-token.txt',
+                              prefixIcon: Icon(Icons.key_outlined),
                             ),
                           ),
                           SizedBox(height: t.s3),
@@ -467,8 +480,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       final exists = await authService.adminExists();
 
       if (!exists) {
-        // 首次使用，注册管理员
-        await authService.registerAdmin(username, password);
+        // 首次使用，注册管理员（v1.11.4：必须带服务端一次性引导口令）
+        final bootstrap = _bootstrapController.text.trim();
+        if (bootstrap.isEmpty) {
+          setState(() => _errorMsg = '首次初始化管理员需填写服务端引导口令');
+          return;
+        }
+        await authService.registerAdmin(username, password, bootstrap);
       }
 
       // 3. 登录（带 TTL）
@@ -572,6 +590,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     _serverController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
+    _bootstrapController.dispose();
     _totpController.dispose();
     super.dispose();
   }

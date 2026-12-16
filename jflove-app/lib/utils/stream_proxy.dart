@@ -278,6 +278,11 @@ class StreamProxy {
     int rangeEnd,
   ) async {
     // 构建请求体
+    // v1.11.5 P1-4：与普通请求一致注入 `_ts`/`_nonce`（此前漏了，流请求无法按新协议校验）
+    final rng = Random.secure();
+    final replayNonce = base64Encode(
+      List<int>.generate(16, (_) => rng.nextInt(256)),
+    );
     final payload = {
       'token': jwtToken,
       'disk_id': diskId,
@@ -285,6 +290,8 @@ class StreamProxy {
       'filename': filename,
       'range_start': rangeStart,
       'range_end': rangeEnd,
+      '_ts': DateTime.now().millisecondsSinceEpoch,
+      '_nonce': replayNonce,
     };
     if (repairTaskId > 0) {
       payload['repair_task_id'] = repairTaskId;
@@ -346,6 +353,9 @@ class StreamProxy {
           );
           final obj = jsonDecode(utf8.decode(plain));
           detail = obj['detail']?.toString() ?? detail;
+        } else if (body is Map<String, dynamic> && body['detail'] != null) {
+          // v1.11.5 P0-1：`/api/v1/files/stream` 不是明文白名单，非信封错误不展示明文 detail
+          detail = '流式请求失败（响应无法验证）';
         }
       } catch (_) {}
       _markServiceError(detail);

@@ -500,9 +500,103 @@ def deploy_dek(dek: bytes | None = None) -> tuple[bytes, str]:
     if _write_keyring_dek(raw):
         _dek_cache = (raw, "keyring", _local_dek_path())
         return raw, "keyring"
+    if keyring_required():
+        raise RuntimeError(
+            "操作系统密钥库不可用，且已设置 JFLOVE_REQUIRE_KEYRING=1：拒绝写本地密钥文件"
+        )
     _write_local_dek(raw)
     _dek_cache = (raw, "local-file", _local_dek_path())
     return raw, "local-file"
+
+
+def keyring_required() -> bool:
+    """
+    `JFLOVE_REQUIRE_KEYRING=1` 时禁止回退到 `storage/.local-dek`（v1.11.4）。
+
+    用于 Windows 打包版验收 / 高安全部署：密钥库不可用时**明确失败**，
+    而不是静默降级成可被离线读取的本地密钥文件。
+    """
+    import os as _os
+
+    return _os.getenv("JFLOVE_REQUIRE_KEYRING", "").strip().lower() in (
+        "1", "true", "yes", "on",
+    )
+
+
+def migrate_local_dek_to_keyring() -> dict:
+    """
+    把升级用户遗留的 `storage/.local-dek` 迁入操作系统密钥库（v1.11.5 P0-2）。
+
+    背景：旧版 keyring 写入失败会落 `.local-dek`；打包修好后，这些用户仍停留在
+    兜底路径。本函数在 keyring 可写时把同一把 DEK 写进 keyring 并删除文件，
+    会话数据无需重新加密（DEK 不变）。keyring 不可用则保留文件、不删（不丢数据）。
+
+    **安全前置（v1.11.5 独立审查 S1）**：迁移前必须检查 keyring 里**已有**的值：
+      - `absent` → 可以迁；
+      - 与 `.local-dek` 相同 → 幂等（只删文件）；
+      - **不同** → 说明上一次 DEK 切换曾出现「keyring 写成功、本地文件写失败」导致的两把
+        DEK 分叉；此时用旧文件覆盖 keyring 会让新钥加密的数据永久不可解 ⇒ **拒绝迁移**，
+        保留两边原样并回报 `keyring-mismatch`（由调用方告警，人工介入）。
+    读回不一致时也要把 keyring 恢复为原值（absent 就清掉本次写入），不能留半迁移状态。
+
+    :returns: `{migrated, reason}`；`migrated=True` 表示已迁移并删除旧文件
+    """
+    path = _local_dek_path()
+    if not os.path.exists(path):
+        return {"migrated": False, "reason": "no-local-file"}
+    state, local_dek = _read_local_dek_state()
+    if state != _DEKFILE_OK or local_dek is None:
+        return {"migrated": False, "reason": "local-file-unreadable"}
+    if keyring_required() and not _keyring_backend_available():
+        return {"migrated": False, "reason": "keyring-unavailable"}
+
+    # ── S1：先看 keyring 现有值，分叉时绝不覆盖 ──
+    kr_state, kr_existing = _read_keyring_dek_state()
+    if kr_state == _KEYRING_ERROR:
+        # 读不到 ≠ 没有：不能贸然写入覆盖
+        return {"migrated": False, "reason": "keyring-read-error"}
+    if kr_state == _KEYRING_OK and kr_existing is not None:
+        if kr_existing != local_dek:
+            logger.error(
+                "本地密钥文件与操作系统密钥库中的 DEK 不一致：拒绝迁移（避免覆盖新钥，"
+                "请人工确认哪一把是当前数据所用）"
+            )
+            return {"migrated": False, "reason": "keyring-mismatch"}
+        # 已相同：只需删本地文件（幂等）
+        try:
+            os.remove(path)
+        except OSError:
+            logger.warning("迁移后删除 .local-dek 失败（文件仍在，keyring 已持有同一 DEK）")
+            return {"migrated": True, "reason": "deleted-failed"}
+        global _dek_cache
+        _dek_cache = (local_dek, "keyring", path)
+        return {"migrated": True, "reason": "already-in-keyring"}
+
+    if not _write_keyring_dek(local_dek):
+        return {"migrated": False, "reason": "keyring-write-failed"}
+    # 校验读回：只有读回同一把才允许删除旧文件（否则保留兜底，宁可不迁）
+    try:
+        readback = _read_keyring_dek()
+    except Exception:  # noqa: BLE001
+        readback = None
+    if readback != local_dek:
+        logger.error("迁移本地密钥文件失败：密钥库读回值不一致，保留旧文件")
+        # 回滚本次写入（原状态是 absent，删掉即可；不把半迁移状态留给后续）
+        try:
+            import keyring
+
+            keyring.delete_password(_KEYRING_SERVICE, "local-dek")
+        except Exception:  # noqa: BLE001
+            logger.error("回滚密钥库写入失败：请人工检查 keyring 条目")
+        return {"migrated": False, "reason": "readback-mismatch"}
+    try:
+        os.remove(path)
+    except OSError:
+        logger.warning("迁移后删除 .local-dek 失败（文件仍在，但 keyring 已持有同一 DEK）")
+        return {"migrated": True, "reason": "deleted-failed"}
+    _dek_cache = (local_dek, "keyring", path)
+    logger.info("已把 storage/.local-dek 迁移到操作系统密钥库并删除旧文件")
+    return {"migrated": True, "reason": "ok"}
 
 
 def ensure_dek_for_first_run() -> tuple[bytes, str]:
@@ -591,6 +685,12 @@ def ensure_dek_for_first_run() -> tuple[bytes, str]:
         logger.info("首次运行：已在操作系统密钥库中创建本地 DEK")
         _dek_cache = (dek, "keyring", path)
         return dek, "keyring"
+    if keyring_required():
+        # v1.11.4：显式要求密钥库时不得静默降级成可离线读取的密钥文件
+        raise RuntimeError(
+            "操作系统密钥库不可用，且已设置 JFLOVE_REQUIRE_KEYRING=1："
+            "拒绝退回本地密钥文件"
+        )
     try:
         _write_local_dek(dek)
     except OSError as exc:
@@ -1024,7 +1124,12 @@ def _persist_dek(dek: bytes) -> bool:
         _dek_cache = (dek, "keyring", _local_dek_path())
         return True
 
-    # keyring 不可用 → 写兜底文件
+    # keyring 不可用 → 写兜底文件（但 REQUIRE_KEYRING 时同样必须失败关闭，M1）
+    if keyring_required():
+        logger.error(
+            "操作系统密钥库写入失败且已设置 JFLOVE_REQUIRE_KEYRING=1：拒绝写本地密钥文件"
+        )
+        return False
     try:
         _write_local_dek(dek)
     except OSError:
@@ -1638,9 +1743,13 @@ def storage_encryption_report() -> dict:
     # R-7：`none` 是「全新安装、还没有任何 DEK」的正常初始态（此时也没有密文文件），
     # 不能判红；只有明确异常态才算不健康。
     dek_healthy = dek_source not in ("keyring-error", "unavailable")
+    # v1.11.4：显式要求密钥库时，退回本地密钥文件也必须显示为不健康
+    if keyring_required() and dek_source == "local-file":
+        dek_healthy = False
     return {
         "ok": not plaintext and not undecryptable and dek_healthy,
         "dek_source": dek_source,
+        "keyring_required": keyring_required(),
         "files": files,
         # 两处命名同时下发：需求/脚本用 plaintext_files，设计文档 §3.4 用 plaintext
         "plaintext_files": plaintext,

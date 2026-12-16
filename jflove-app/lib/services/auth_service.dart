@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
 import '../models/user.dart';
 import '../utils/crypto.dart';
 import '../utils/http_service.dart';
@@ -26,17 +30,64 @@ class AuthService {
     _session.keyExchangeTime = DateTime.now().millisecondsSinceEpoch / 1000;
   }
 
+  /// 计算刷新会话所需的旧会话密钥证明（v1.11.4，与服务端算法对齐）。
+  ///
+  /// `HMAC-SHA256(sessionKey, sessionId + "|" + clientPublicKey)` 的
+  /// URL-safe Base64（去 padding）。没有证明无法顶掉他人会话。
+  String _refreshProof(String sessionKeyB64, String sessionId, String pubB64) {
+    final key = base64Decode(sessionKeyB64);
+    final mac = Hmac(sha256, key);
+    final digest = mac.convert(utf8.encode('$sessionId|$pubB64')).bytes;
+    return base64Url.encode(digest).replaceAll('=', '');
+  }
+
+  /// 使用旧会话密钥刷新密钥交换（v1.11.4 需旧会话证明）
+  Future<void> refreshKeyExchange() async {
+    final oldSessionId = _session.sessionId;
+    final oldSessionKey = _session.sessionKey;
+    final kp = CryptoUtils.generateKeyPair();
+    final proof = oldSessionId.isNotEmpty && oldSessionKey != null
+        ? _refreshProof(
+            base64Encode(oldSessionKey),
+            oldSessionId,
+            kp.publicKeyB64,
+          )
+        : '';
+    final resp = await _http.plainPostWithHeaders(
+      '/api/v1/auth/key-exchange',
+      {
+        'client_public_key': kp.publicKeyB64,
+        'refresh': true,
+        'proof': proof,
+      },
+      headers: oldSessionId.isNotEmpty
+          ? {'X-Session-ID': oldSessionId}
+          : null,
+    );
+    _session.sessionKey = CryptoUtils.deriveSessionKey(
+      kp.privateKeyRaw,
+      resp['server_public_key'] as String,
+    );
+    _session.sessionId = resp['session_id'] as String;
+    _session.keyExchangeTime = DateTime.now().millisecondsSinceEpoch / 1000;
+  }
+
   /// 检查管理员是否存在
   Future<bool> adminExists() async {
     final resp = await _http.plainGet('/api/v1/auth/admin-exists');
     return resp['exists'] as bool? ?? false;
   }
 
-  /// 注册管理员（首次初始化）
-  Future<void> registerAdmin(String username, String password) async {
+  /// 注册管理员（首次初始化；v1.11.4 需服务端一次性引导口令）
+  Future<void> registerAdmin(
+    String username,
+    String password,
+    String bootstrapToken,
+  ) async {
     await _http.encryptedPost('/api/v1/auth/init-admin', {
       'username': username,
       'password': password,
+      'bootstrap_token': bootstrapToken,
     });
   }
 

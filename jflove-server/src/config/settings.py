@@ -63,6 +63,21 @@ LOGIN_LOCKOUT_SECONDS = 15 * 60        # 触顶后锁定时长（秒）
 LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60  # 失败计数滑动窗口（秒）
 KEY_EXCHANGE_MAX_PER_MINUTE = 30       # 单 IP 每分钟密钥交换次数上限
 
+# ── 请求信封重放防护（v1.11.4 安全修复）──────────────────────────
+#: 请求明文里的 `_ts`（毫秒时间戳）允许的最大偏差（秒）
+REQUEST_TS_TOLERANCE_SECONDS = 120
+#: 密文信封 / `_nonce` 的短期去重窗口（秒）
+REQUEST_REPLAY_WINDOW_SECONDS = 120
+
+# ── OpenAPI 文档（v1.11.4）────────────────────────────────────────
+#: 默认关闭 /docs、/redoc、/openapi.json；需要时用环境变量显式开启
+DOCS_ENABLED = os.getenv("JFLOVE_DOCS_ENABLED", "").strip().lower() in (
+    "1", "true", "yes", "on",
+)
+#: 初始化管理员的一次性引导口令（环境变量，未设置则启动时随机生成并打印一次）
+#: 空串表示未通过环境变量指定，由 auth_service 首次调用时随机生成。
+INIT_ADMIN_TOKEN = os.getenv("JFLOVE_INIT_ADMIN_TOKEN", "").strip()
+
 # ── TOTP（RFC 6238）──────────────────────────────────────────────
 TOTP_ISSUER = "JFLove"
 TOTP_DIGITS = 6                  # 验证码位数

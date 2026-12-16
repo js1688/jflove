@@ -79,9 +79,17 @@ export const authService = {
     return await callBridge<boolean>('auth', 'admin_exists', {});
   },
 
-  /** 初始化管理员账号 */
-  async initAdmin(username: string, password: string): Promise<void> {
-    await callBridge('auth', 'init_admin', { username, password });
+  /** 初始化管理员账号（v1.11.4：必须带服务端一次性引导口令） */
+  async initAdmin(
+    username: string,
+    password: string,
+    bootstrapToken = '',
+  ): Promise<void> {
+    await callBridge('auth', 'init_admin', {
+      username,
+      password,
+      bootstrap_token: bootstrapToken,
+    });
   },
 
   /**

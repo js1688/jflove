@@ -30,6 +30,8 @@ _TEST_TMP = Path(tempfile.mkdtemp(prefix="jflove_test_"))
 _settings.DB_PATH = str(_TEST_TMP / "test.db")
 _settings.UPLOAD_TEMP_DIR = str(_TEST_TMP / "upload_tmp")
 Path(_settings.UPLOAD_TEMP_DIR).mkdir(parents=True, exist_ok=True)
+# v1.11.4：测试环境固定引导口令，避免在仓库 jflove-db/ 下生成 init-admin-token.txt
+_settings.INIT_ADMIN_TOKEN = "test-init-admin-token"
 
 # 此后再 import 业务模块（它们都会拿到上面修改过的常量）
 import pytest  # noqa: E402
@@ -88,6 +90,16 @@ def encrypted_request(
     payload = dict(body or {})
     if session.token and "token" not in payload:
         payload["token"] = session.token
+    # v1.11.4：新协议请求必须带 _ts（毫秒）与 _nonce（16B Base64），服务端据此防重放
+    if "_ts" not in payload:
+        import time as _time
+
+        payload["_ts"] = int(_time.time() * 1000)
+    if "_nonce" not in payload:
+        import base64 as _b64
+        import os as _os
+
+        payload["_nonce"] = _b64.b64encode(_os.urandom(16)).decode()
     envelope = srv_encrypt(
         session.session_key, json.dumps(payload, ensure_ascii=False).encode()
     )
@@ -224,9 +236,16 @@ def env(client: TestClient, disk_root: Path) -> dict[str, Any]:
     # 2. 系统首次启动：初始化 admin
     resp = client.get("/api/v1/auth/admin-exists")
     if not resp.json().get("exists", False):
+        # v1.11.4：初始化管理员需要一次性引导口令（测试环境直接取服务端生成的）
+        from src.services import auth_service as _auth_service
+
         resp = encrypted_request(
             client, admin, "POST", "/api/v1/auth/init-admin",
-            {"username": "test_admin", "password": "Str0ngAdmin@1"},
+            {
+                "username": "test_admin",
+                "password": "Str0ngAdmin@1",
+                "bootstrap_token": _auth_service.get_init_admin_token(),
+            },
         )
         assert resp.status_code == 200, resp.text
 

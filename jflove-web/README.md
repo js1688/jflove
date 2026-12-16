@@ -47,10 +47,17 @@ JFLove 浏览器端 Web 应用，基于 React + TypeScript + Vite + Tailwind CSS
 | 加密信封 | `{"nonce":"<Base64>","ciphertext":"<Base64>"}` |
 | 流式帧 | `[4B 大端长度][12B nonce][密文+16B tag]` |
 
-> **只读（GET）接口传参方式**：浏览器禁止 GET 携带 body，Web 端只读接口将加密信封
-> 放入 URL query（`?nonce=...&ciphertext=...`）发送；服务端 middleware 在请求体为空时
-> 从 query 读取信封（全局通用，桌面/移动端仍走 body，互不影响）。query 中仅含密文，
-> 不含任何明文业务参数。
+> **只读接口传参方式（v1.11.4 变更）**：浏览器禁止 GET 携带 body，旧版 Web 端把加密信封
+> 放进 URL query（`?nonce=...&ciphertext=...`），会进入浏览器历史 / 代理日志。v1.11.4 起
+> 读接口改为 **POST + 加密 body**，并带兼容头 `X-JFLove-Read-Method: GET`，服务端据此路由到
+> 原 GET 处理逻辑；旧 GET + query 客户端过渡期仍兼容。本地实测（被动抓包）URL 不再出现
+> `nonce/ciphertext`。流式下载与 `/files/stream` 同样改为 POST body 携带信封。
+>
+> **响应校验（v1.11.4 fail-closed）**：只有三条明文白名单（`/health`、
+> `/api/v1/auth/key-exchange`、`/api/v1/auth/admin-exists`）允许非信封成功响应；其余接口
+> 收到「非信封 200」一律抛 `ApiError(502, "响应解密失败…")`，不展示明文错误 detail。
+> 请求明文自动带 `_ts`/`_nonce` 防重放；刷新会话需旧会话密钥 `proof`。
+> 下载精确大小/版本改由加密 meta 帧下发（响应头不再有 `X-Stream-Total`/`X-File-Version`）。
 
 > **非安全上下文兼容（HTTP 域名）**：Web Crypto API（`crypto.subtle`）仅存在于安全上下文
 > （HTTPS / localhost）。当通过 `http://` 局域网域名访问时，Web 端自动回退到纯 JS 实现
@@ -76,7 +83,8 @@ JFLove 浏览器端 Web 应用，基于 React + TypeScript + Vite + Tailwind CSS
 覆盖时直接替换原文件（不留备份、二次确认）。任务列表全平台共享（所有登录
 用户可见），操作要求磁盘写+删权限并存。修复并发数在「系统设置」配置（管理员可调）。
 
-安全要点：流式 URL 仅含加密信封（`?nonce=...&ciphertext=...`），不暴露业务数据；
+安全要点：v1.11.4 起流式请求改为 POST + 加密 body（不再把信封放 URL query；
+旧 `?nonce=...&ciphertext=...` 只在兼容旧服务端时使用）。
 会话（session_key/JWT）仅存内存（sessionStorage），不进日志、不进 DOM。
 
 构建注意：v1.4.0 起移除 Service Worker 流式代理（`src/sw/`、`src/utils/stream-proxy.ts` 已删除），

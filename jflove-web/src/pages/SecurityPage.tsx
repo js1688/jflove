@@ -223,6 +223,16 @@ export function SecurityPage({ embedded = false }: { embedded?: boolean }) {
         <p className="mt-2 text-center text-[11.5px] text-subtle">
           IndexedDB 不可用（隐私模式等）时不会明文落盘，数据只保留在内存中
         </p>
+        <div className="mt-2 rounded-md border border-line-subtle bg-surface px-3 py-2 text-[10.5px] leading-relaxed text-subtle">
+          <div className="font-medium text-muted">安全边界（如实说明）</div>
+          <div className="mt-1">
+            本加密挡的是只扫 localStorage 的工具、其他源页面与同步工具的明文检索；
+            <span className="text-danger-700">不挡</span>整份浏览器 profile 的离线分析
+            —— DEK 与密文都在同一个 profile（DEK 在 IndexedDB，密文在 localStorage），
+            拷贝 profile 后可同时取得。真机实测可解出 token / refresh token。
+            真正的防线是不引入 XSS、短命 token 与 refresh 一次性轮换。
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -235,9 +235,11 @@ describe('openEncryptedStream', () => {
     const stream = makeEncryptedStream(sessionKey, [metaPlain]);
 
     let capturedUrl = '';
+    let capturedBody = '';
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       capturedUrl = String(input);
+      capturedBody = String(init?.body ?? '');
       return { ok: true, status: 200, body: stream };
     }) as unknown as typeof fetch;
 
@@ -248,11 +250,11 @@ describe('openEncryptedStream', () => {
       };
       const { meta } = await openEncryptedStream(session, 1, '/', 'sample.mp4', 0, -1, 42);
 
-      // 请求 URL 携带加密信封，解密后应包含 repair_task_id=42
-      const url = new URL(capturedUrl);
-      const nonce = url.searchParams.get('nonce') || '';
-      const ciphertext = url.searchParams.get('ciphertext') || '';
-      const plain = decryptEnvelope(sessionKey, nonce, ciphertext);
+      // v1.11.4：加密信封在 POST body（URL 不含信封），解密后应含 repair_task_id=42
+      expect(new URL(capturedUrl).search).toBe('');
+      expect(new URL(capturedUrl).search).toBe('');
+      const env = JSON.parse(capturedBody) as { nonce: string; ciphertext: string };
+      const plain = decryptEnvelope(sessionKey, env.nonce, env.ciphertext);
       const payload = JSON.parse(new TextDecoder().decode(plain)) as Record<string, unknown>;
       expect(payload.repair_task_id).toBe(42);
 
@@ -273,9 +275,11 @@ describe('openEncryptedStream', () => {
     const stream = makeEncryptedStream(sessionKey, [metaPlain]);
 
     let capturedUrl = '';
+    let capturedBody = '';
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       capturedUrl = String(input);
+      capturedBody = String(init?.body ?? '');
       return { ok: true, status: 200, body: stream };
     }) as unknown as typeof fetch;
 
@@ -286,10 +290,9 @@ describe('openEncryptedStream', () => {
       };
       await openEncryptedStream(session, 1, '/', 'sample.mp4', 0, -1);
 
-      const url = new URL(capturedUrl);
-      const nonce = url.searchParams.get('nonce') || '';
-      const ciphertext = url.searchParams.get('ciphertext') || '';
-      const plain = decryptEnvelope(sessionKey, nonce, ciphertext);
+      expect(new URL(capturedUrl).search).toBe('');
+      const env = JSON.parse(capturedBody) as { nonce: string; ciphertext: string };
+      const plain = decryptEnvelope(sessionKey, env.nonce, env.ciphertext);
       const payload = JSON.parse(new TextDecoder().decode(plain)) as Record<string, unknown>;
       expect('repair_task_id' in payload).toBe(false);
     } finally {
@@ -312,9 +315,11 @@ describe('openEncryptedStream 路径归一化（回归：修复 /stream 404「�
     const stream = makeEncryptedStream(sessionKey, [metaPlain, data]);
 
     let capturedUrl = '';
+    let capturedBody = '';
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(async (url: unknown) => {
+    globalThis.fetch = vi.fn(async (url: unknown, init?: RequestInit) => {
       capturedUrl = String(url);
+      capturedBody = String(init?.body ?? '');
       return { ok: true, status: 200, body: stream };
     }) as unknown as typeof fetch;
 
@@ -332,11 +337,10 @@ describe('openEncryptedStream 路径归一化（回归：修复 /stream 404「�
       // 消费帧，确保请求已发出
       for await (const _ of frames) { void _; }
 
-      // 从请求 URL 解密 query 信封，验证 path 已归一化为目录
-      const url = new URL(capturedUrl);
-      const nonce = url.searchParams.get('nonce') || '';
-      const ciphertext = url.searchParams.get('ciphertext') || '';
-      const decrypted = decryptEnvelope(sessionKey, nonce, ciphertext);
+      // v1.11.4：信封改在 POST body（URL 不含 nonce/ciphertext）——解密后验证 path 归一化
+      expect(new URL(capturedUrl).search).toBe('');
+      const env = JSON.parse(capturedBody) as { nonce: string; ciphertext: string };
+      const decrypted = decryptEnvelope(sessionKey, env.nonce, env.ciphertext);
       const body = JSON.parse(new TextDecoder().decode(decrypted)) as Record<string, unknown>;
 
       expect(body.path).toBe('/叶方');
@@ -354,9 +358,11 @@ describe('openEncryptedStream 路径归一化（回归：修复 /stream 404「�
     const stream = makeEncryptedStream(sessionKey, [metaPlain]);
 
     let capturedUrl = '';
+    let capturedBody = '';
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(async (url: unknown) => {
+    globalThis.fetch = vi.fn(async (url: unknown, init?: RequestInit) => {
       capturedUrl = String(url);
+      capturedBody = String(init?.body ?? '');
       return { ok: true, status: 200, body: stream };
     }) as unknown as typeof fetch;
 
@@ -372,15 +378,44 @@ describe('openEncryptedStream 路径归一化（回归：修复 /stream 404「�
       );
       for await (const _ of frames) { void _; }
 
-      const url = new URL(capturedUrl);
-      const decrypted = decryptEnvelope(
-        sessionKey,
-        url.searchParams.get('nonce') || '',
-        url.searchParams.get('ciphertext') || '',
-      );
+      expect(new URL(capturedUrl).search).toBe('');
+      const env = JSON.parse(capturedBody) as { nonce: string; ciphertext: string };
+      const decrypted = decryptEnvelope(sessionKey, env.nonce, env.ciphertext);
       const body = JSON.parse(new TextDecoder().decode(decrypted)) as Record<string, unknown>;
       expect(body.path).toBe('/叶方');
       expect(body.filename).toBe('IMG_0443.MP4');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe('v1.11.5 流式请求安全加固', () => {
+  it('openEncryptedStream 请求明文带 _ts / _nonce', async () => {
+    const sessionKey = await makeSessionKey();
+    const metaPlain = new TextEncoder().encode(JSON.stringify({
+      type: 'meta', file_size: 1, range_start: 0, range_end: 1, content_type: 'video/mp4',
+    }));
+    const stream = makeEncryptedStream(sessionKey, [metaPlain]);
+    let capturedBody = '';
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      capturedBody = String(init?.body ?? '');
+      return { ok: true, status: 200, body: stream };
+    }) as unknown as typeof fetch;
+    try {
+      const session = {
+        sessionKey, sessionId: 'sid', token: 'tok', serverUrl: 'http://localhost:8989',
+      };
+      const { frames } = await openEncryptedStream(session, 1, '/', 'a.mp4', 0, -1);
+      for await (const _ of frames) { void _; }
+      const env = JSON.parse(capturedBody) as { nonce: string; ciphertext: string };
+      const payload = JSON.parse(new TextDecoder().decode(
+        decryptEnvelope(sessionKey, env.nonce, env.ciphertext),
+      )) as Record<string, unknown>;
+      expect(typeof payload._ts).toBe('number');
+      expect(typeof payload._nonce).toBe('string');
+      expect((payload._nonce as string).length).toBeGreaterThan(0);
     } finally {
       globalThis.fetch = originalFetch;
     }

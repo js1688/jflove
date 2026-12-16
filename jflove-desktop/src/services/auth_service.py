@@ -15,6 +15,9 @@ v1.1.5 重构：
   - 提供从旧 QSettings 的一次性数据迁移
 """
 
+import base64
+import hashlib
+import hmac
 import os
 import time
 
@@ -482,18 +485,40 @@ def resync_session() -> None:
     logger.info("ECDH 静默续约完成（用户无感知）")
 
 
+def _refresh_proof(session_key: bytes, session_id: str, client_public_key: str) -> str:
+    """
+    计算刷新会话所需的旧会话密钥证明（与服务端 auth_service._refresh_proof 对齐）。
+
+    `HMAC-SHA256(session_key, session_id + "|" + client_public_key)` 的
+    URL-safe Base64（去掉 `=`）。v1.11.4：没有证明就无法顶掉别人会话。
+    """
+    message = (session_id + "|" + client_public_key).encode("utf-8")
+    digest = hmac.new(session_key, message, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+
 def refresh_key_exchange() -> None:
     """
     使用旧会话密钥重新执行密钥交换（密钥刷新）。
 
+    v1.11.4：必须带上旧 `X-Session-ID` 与由旧会话密钥计算的 `proof`，
+    否则服务端拒绝（防只凭 X-Session-ID 顶掉受害者会话）。
+
     :raises ApiError: 刷新失败
     """
+    old_session_id = session_manager.session_id
+    old_session_key = session_manager.session_key
     private_key, client_pub = generate_x25519_keypair()
 
+    proof = (
+        _refresh_proof(old_session_key, old_session_id, client_pub)
+        if old_session_key and old_session_id else ""
+    )
     resp = http_client.post_plain("/api/v1/auth/key-exchange", {
         "client_public_key": client_pub,
         "refresh": True,
-    })
+        "proof": proof,
+    }, headers={"X-Session-ID": old_session_id} if old_session_id else None)
 
     server_pub = resp["server_public_key"]
     new_session_id = resp["session_id"]
@@ -516,17 +541,22 @@ def check_admin_exists() -> bool:
     return resp.get("exists", False)
 
 
-def init_admin(username: str, password: str) -> None:
+def init_admin(username: str, password: str, bootstrap_token: str = "") -> None:
     """
     初始化系统管理员账号（仅限系统首次使用时调用）。
 
+    v1.11.4：必须提供服务端一次性引导口令（启动日志 / `jflove-db/init-admin-token.txt`
+    或环境变量 `JFLOVE_INIT_ADMIN_TOKEN`），否则服务端 403。
+
     :param username: 管理员用户名（3-20 个字符）
     :param password: 管理员密码（至少 8 个字符）
+    :param bootstrap_token: 一次性引导口令
     :raises ApiError: 创建失败
     """
     http_client.post("/api/v1/auth/init-admin", {
         "username": username,
         "password": password,
+        "bootstrap_token": bootstrap_token,
     })
     logger.info("管理员账号初始化成功: %s", username)
 

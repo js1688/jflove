@@ -225,8 +225,12 @@ def _h_auth_totp_setup(p: dict) -> dict:
 
 
 def _h_auth_init_admin(p: dict) -> dict:
-    """初始化管理员账号（服务层负责写入 users 表）"""
-    auth_service.init_admin(str(p.get("username", "")), str(p.get("password", "")))
+    """初始化管理员账号（服务层负责写入 users 表；v1.11.4 需一次性引导口令）"""
+    auth_service.init_admin(
+        str(p.get("username", "")),
+        str(p.get("password", "")),
+        str(p.get("bootstrap_token") or ""),
+    )
     return {"ok": True}
 
 

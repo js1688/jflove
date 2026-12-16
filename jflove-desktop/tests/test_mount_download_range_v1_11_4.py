@@ -41,7 +41,11 @@ class _FakeResp:
 
 
 def _patch(monkeypatch, chunks, *, total="20", offset_echo=None, raise_416=False):
-    """替换 stream_request 与帧解析器；返回 (调用记录, 响应对象)"""
+    """替换 stream_request 与帧解析器；返回 (调用记录, 响应对象)
+
+    v1.11.4：download_range 请求会带 `meta_frame=True`，首帧是加密 meta 帧
+    （JSON 明文），之后才是数据帧。这里按同样顺序喂给替身解析器。
+    """
     calls: list[dict] = []
     resp_holder: list[_FakeResp] = []
 
@@ -61,7 +65,19 @@ def _patch(monkeypatch, chunks, *, total="20", offset_echo=None, raise_416=False
 
     def fake_parse(raw, key):  # noqa: ANN001, ANN202
         assert resp_holder, "解析器必须在响应创建后调用"
-        return resp_holder[-1].next_chunk()
+        reply = resp_holder[-1]
+        if not getattr(reply, "_meta_done", False):
+            reply._meta_done = True
+            import json as _json
+
+            return _json.dumps({
+                "type": "meta",
+                "file_size": int(total),
+                "range_start": int(
+                    calls[-1]["range_start"] if offset_echo is None else offset_echo
+                ),
+            }).encode()
+        return reply.next_chunk()
 
     monkeypatch.setattr(file_service.http_client, "stream_request", fake_stream)
     monkeypatch.setattr(file_service, "parse_stream_frame", fake_parse)
@@ -73,7 +89,9 @@ def test_按区间只取所需字节(monkeypatch):
     calls, resp = _patch(monkeypatch, [b"0123456789"])
     data = file_service.download_range(2, "a.bin", 10, 5)
     assert data == b"01234"
-    assert calls == [{"disk_id": 2, "path": "a.bin", "range_start": 10}]
+    assert calls == [{
+        "disk_id": 2, "path": "a.bin", "range_start": 10, "meta_frame": True,
+    }]
     assert resp[0].closed, "读完必须关闭响应，不能泄漏连接"
 
 

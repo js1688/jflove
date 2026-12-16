@@ -21,6 +21,7 @@ v1.5.1 修复（缺陷 M-4）：响应体形状是加密信封但**解密失败*
            不是信封 → 明文直返；是信封但解不开 → 抛 `ApiError(502, "响应解密失败")`。
 """
 
+import base64
 import json
 import os
 import threading
@@ -91,6 +92,24 @@ def _is_envelope(body) -> bool:
     :returns: True 表示形状上是加密信封
     """
     return isinstance(body, dict) and "nonce" in body and "ciphertext" in body
+
+
+#: 服务端明文白名单（成功响应可以不是信封）；其余路径的成功响应必须是合法信封。
+#: v1.11.4：不再按响应形状判断是否解密（攻击者可注入「非信封 200」伪造业务数据）。
+_PLAIN_RESPONSE_PATHS = (
+    "/health",
+    "/api/v1/auth/key-exchange",
+    "/api/v1/auth/admin-exists",
+)
+
+#: 非白名单响应无法验证时的统一文案（不展示服务端/中间人给的原文）
+_UNVERIFIED_RESPONSE_TEXT = "响应无法验证（未加密或格式异常）"
+
+
+def is_plain_response_path(path: str) -> bool:
+    """判断请求路径是否属于服务端明文白名单（仅 3 条）。"""
+    path = (path or "").split("?", 1)[0]
+    return any(path == p or path.startswith(p + "/") for p in _PLAIN_RESPONSE_PATHS)
 
 
 class ApiError(Exception):
@@ -275,6 +294,11 @@ class HttpClient:
         # 自动注入 JWT 令牌（必须是续约**之后**的最新值）
         if session_manager.token and "token" not in payload:
             payload["token"] = session_manager.token
+        # v1.11.4：请求重放防护字段（毫秒时间戳 + 16B 随机数）
+        if "_ts" not in payload:
+            payload["_ts"] = int(time.time() * 1000)
+        if "_nonce" not in payload:
+            payload["_nonce"] = base64.b64encode(os.urandom(16)).decode("ascii")
         return encrypt(session_manager.session_key, payload)
 
     def _decrypt_envelope_or_none(self, body: dict) -> dict | None:
@@ -298,61 +322,60 @@ class HttpClient:
                 return None
         return None
 
-    def _extract_error_detail(self, resp: requests.Response) -> str:
+    def _extract_error_detail(self, resp: requests.Response, path: str = "") -> str:
         """
-        从错误响应中尽力解析出 detail 文案（含加密信封识别）。
+        从错误响应中解析 detail 文案（含加密信封识别）。
 
-        三种情况分开处理（对齐 `_parse_response` 的口径）：
-
+        v1.11.4 fail-closed 口径（按请求路径判断，不按响应形状判断）：
         1. 信封且解得开 → 用里面的 `detail`；
-        2. 信封但**解不开**（认证失败 / 会话密钥不对）→ 给出明确文案，
-           **不**静默退化成 `resp.text`（那会把 `{"nonce":…,"ciphertext":…}` 外壳
-           当成给用户看的错误信息）；
-        3. 不是信封（明文白名单，如 `admin-exists`）→ 用 `detail` 字段，缺失才用 `resp.text`。
+        2. 信封但解不开 → 明确文案（不回退成密文外壳文本）；
+        3. 明文白名单路径（`path` 明确命中三条之一）→ 按 `detail` 原文展示；
+        4. 非白名单路径且不是信封 → 只给通用文案，**绝不**展示明文 `detail`
+           （中间人可伪造任意错误文案诱导用户）。
         """
         detail = "请求失败"
         try:
             err_body = resp.json()
         except Exception:
-            return resp.text
+            return _UNVERIFIED_RESPONSE_TEXT if not is_plain_response_path(path) else resp.text
         if _is_envelope(err_body):
             decrypted = self._decrypt_envelope_or_none(err_body)
             if decrypted is None:
-                # 形状是信封但解不开：绝不回退成明文外壳
                 return "响应解密失败（会话密钥不匹配或响应被篡改）"
             return decrypted.get("detail", detail)
-        if isinstance(err_body, dict):
-            return err_body.get("detail", resp.text)
-        return resp.text
+        if is_plain_response_path(path):
+            if isinstance(err_body, dict):
+                return err_body.get("detail", resp.text)
+            return resp.text
+        return _UNVERIFIED_RESPONSE_TEXT
 
-    def _parse_response(self, resp: requests.Response) -> dict:
+    def _parse_response(self, resp: requests.Response, path: str = "") -> dict:
         """
         解析并解密响应体（含错误响应）。
 
-        判据顺序（**先判形状，再看解密结果**）：
-
-        - 不是信封 → 明文直返（`admin-exists` / `health` 等明文白名单接口照旧）；
-        - 是信封且解开了 → 返回解密后的 dict；
-        - 是信封但**解不开** → 抛 `ApiError(502, "响应解密失败")`，
-          **绝不**把 `{"nonce":…,"ciphertext":…}` 外壳当明文成功返回（缺陷 M-4）。
-          该 502 是**客户端合成**的状态码（服务端此刻的状态是 200），
-          表示"服务端返回了信封但本客户端解不开"，详见抛出点注释（R5-T7）。
+        v1.11.4 fail-closed 判据（**按请求路径**，不按响应形状）：
+        - 明文白名单路径（仅 /health、/auth/key-exchange、/auth/admin-exists）→ 明文直返；
+        - 非白名单路径：成功响应必须是合法信封且解得开，否则抛
+          `ApiError(502, "响应解密失败（会话密钥不匹配或响应被篡改）")`；
+          形状不是信封的 200 一律视为被篡改（本轮实测注入的伪造磁盘即属此类）。
 
         :param resp: requests 响应对象
+        :param path: 本次请求的 API 路径（用于判定明文白名单）
         :returns: 解密后的原始 dict
         :raises ApiError: HTTP 状态码 >= 400，或加密响应体解密失败（客户端合成 502）
         """
         if resp.status_code >= 400:
-            detail = self._extract_error_detail(resp)
-            # 401 仅在最外层 _send_with_auto_resync 已重试过仍失败才走到这里，
-            # 因此这里统一记录日志后抛 ApiError 即可。
+            detail = self._extract_error_detail(resp, path)
             logger.error("API 请求失败 [%d]: %s", resp.status_code, detail)
             raise ApiError(resp.status_code, detail)
 
         body = resp.json()
-        if not _is_envelope(body):
-            # 明文响应（admin-exists / health 等）
+        if is_plain_response_path(path):
             return body
+        if not _is_envelope(body):
+            # 非白名单 200 却不是信封：可能是中间人伪造（P0-1），一律拒绝
+            logger.error("非白名单接口返回了非信封响应（疑似篡改）：%s", path or "<unknown>")
+            raise ApiError(502, "响应解密失败（会话密钥不匹配或响应被篡改）")
         decrypted = self._decrypt_envelope_or_none(body)
         if decrypted is None:
             logger.error("加密响应体解密失败（形状为信封但认证/解密不通过）")
@@ -384,7 +407,7 @@ class HttpClient:
             return False
 
     def _send_with_auto_resync(
-        self, send_fn, allow_jwt_renew: bool = True
+        self, send_fn, allow_jwt_renew: bool = True, path: str = ""
     ) -> "requests.Response":
         """
         包裹一次发送动作，遇到 ECDH 类 401 时自动续约后**重发一次**。
@@ -399,7 +422,7 @@ class HttpClient:
         resp = send_fn()
         if resp.status_code != 401:
             return resp
-        detail = self._extract_error_detail(resp)
+        detail = self._extract_error_detail(resp, path)
         if not _is_ecdh_session_error(detail):
             # JWT 类 401：先尝试用 refresh token 续约一次再重发（v1.11.3）。
             # 典型场景：本地快照/时钟偏差导致预续约没触发，或重启后刚恢复会话。
@@ -442,10 +465,15 @@ class HttpClient:
         url = self._base_url() + endpoint
         resp = requests.get(url, timeout=10)
         if resp.status_code >= 400:
-            raise ApiError(resp.status_code, self._extract_error_detail(resp))
+            raise ApiError(
+                resp.status_code,
+                self._extract_error_detail(resp, endpoint),
+            )
         return resp.json()
 
-    def post_plain(self, endpoint: str, data: dict) -> dict:
+    def post_plain(
+        self, endpoint: str, data: dict, headers: dict | None = None
+    ) -> dict:
         """
         发送明文 POST 请求（用于密钥交换接口）。
 
@@ -453,13 +481,17 @@ class HttpClient:
 
         :param endpoint: API 路径
         :param data: 请求体字典（不加密）
+        :param headers: 可选附加请求头（密钥刷新需带旧 X-Session-ID）
         :returns: 响应 dict
         :raises ApiError: 请求失败
         """
         url = self._base_url() + endpoint
-        resp = requests.post(url, json=data, timeout=15)
+        resp = requests.post(url, json=data, headers=headers, timeout=15)
         if resp.status_code >= 400:
-            raise ApiError(resp.status_code, self._extract_error_detail(resp))
+            raise ApiError(
+                resp.status_code,
+                self._extract_error_detail(resp, endpoint),
+            )
         return resp.json()
 
     # ── 公开接口：加密请求 ────────────────────────────
@@ -491,9 +523,10 @@ class HttpClient:
             )
 
         resp = self._send_with_auto_resync(
-            _send, allow_jwt_renew=endpoint not in _NO_JWT_RENEW_PATHS
+            _send, allow_jwt_renew=endpoint not in _NO_JWT_RENEW_PATHS,
+            path=endpoint,
         )
-        return self._parse_response(resp)
+        return self._parse_response(resp, endpoint)
 
     def get(self, endpoint: str, data: dict | None = None) -> dict:
         """
@@ -513,9 +546,10 @@ class HttpClient:
             )
 
         resp = self._send_with_auto_resync(
-            _send, allow_jwt_renew=endpoint not in _NO_JWT_RENEW_PATHS
+            _send, allow_jwt_renew=endpoint not in _NO_JWT_RENEW_PATHS,
+            path=endpoint,
         )
-        return self._parse_response(resp)
+        return self._parse_response(resp, endpoint)
 
     def put(self, endpoint: str, data: dict | None = None) -> dict:
         """
@@ -535,9 +569,10 @@ class HttpClient:
             )
 
         resp = self._send_with_auto_resync(
-            _send, allow_jwt_renew=endpoint not in _NO_JWT_RENEW_PATHS
+            _send, allow_jwt_renew=endpoint not in _NO_JWT_RENEW_PATHS,
+            path=endpoint,
         )
-        return self._parse_response(resp)
+        return self._parse_response(resp, endpoint)
 
     def delete(self, endpoint: str, data: dict | None = None) -> dict:
         """
@@ -557,16 +592,19 @@ class HttpClient:
             )
 
         resp = self._send_with_auto_resync(
-            _send, allow_jwt_renew=endpoint not in _NO_JWT_RENEW_PATHS
+            _send, allow_jwt_renew=endpoint not in _NO_JWT_RENEW_PATHS,
+            path=endpoint,
         )
-        return self._parse_response(resp)
+        return self._parse_response(resp, endpoint)
 
-    def _handle_stream_error(self, resp: requests.Response) -> None:
+    def _handle_stream_error(self, resp: requests.Response, path: str = "") -> None:
         """
-        统一处理流式接口的错误响应（与 `_parse_response` 同款解密逻辑）。
+        统一处理流式接口的错误响应（与 `_parse_response` 同款 fail-closed 逻辑）。
 
-        信封但解不开时同样给明确文案（不回退成密文外壳文本）。
+        信封但解不开时同样给明确文案；非白名单的明文错误不展示原文。
 
+        :param resp: 流式请求的响应对象
+        :param path: 请求路径（判定明文白名单）
         :raises ApiError: 总会抛出，携带解密后的 detail
         """
         try:
@@ -579,10 +617,13 @@ class HttpClient:
                 detail = "响应解密失败（会话密钥不匹配或响应被篡改）"
             else:
                 detail = decrypted.get("detail", "文件下载失败")
-        elif isinstance(err_body, dict):
-            detail = err_body.get("detail", "文件下载失败")
+        elif is_plain_response_path(path):
+            detail = (
+                err_body.get("detail", "文件下载失败")
+                if isinstance(err_body, dict) else "文件下载失败"
+            )
         else:
-            detail = "文件下载失败"
+            detail = _UNVERIFIED_RESPONSE_TEXT
         logger.error("文件流请求失败 [%d]: %s", resp.status_code, detail)
         raise ApiError(resp.status_code, detail)
 
@@ -620,9 +661,9 @@ class HttpClient:
                 timeout=(5, 30),
             )
 
-        resp = self._send_with_auto_resync(_send)
+        resp = self._send_with_auto_resync(_send, path=path)
         if resp.status_code >= 400:
-            self._handle_stream_error(resp)
+            self._handle_stream_error(resp, path)
         return resp
 
     def download_stream(
@@ -657,9 +698,9 @@ class HttpClient:
                 timeout=120,
             )
 
-        resp = self._send_with_auto_resync(_send)
+        resp = self._send_with_auto_resync(_send, path=endpoint)
         if resp.status_code >= 400:
-            self._handle_stream_error(resp)
+            self._handle_stream_error(resp, endpoint)
 
         chunks: list[bytes] = []
         downloaded = 0
@@ -732,6 +773,8 @@ class HttpClient:
             def _send() -> requests.Response:
                 payload_data = dict(data or {})
                 payload_data["range_start"] = int(offset)
+                # v1.11.4：精确文件大小/版本改由加密 meta 帧下发，不再走响应头
+                payload_data["meta_frame"] = True
                 payload = self._build_payload(payload_data)
                 return requests.get(
                     url,
@@ -741,7 +784,7 @@ class HttpClient:
                     timeout=120,
                 )
 
-            resp = self._send_with_auto_resync(_send)
+            resp = self._send_with_auto_resync(_send, path=endpoint)
             try:
                 if resp.status_code == 416 and offset > 0 and restart_left > 0:
                     # 偏移越界（服务端文件变短 / part 比远端还大）：回退从头下载
@@ -752,11 +795,30 @@ class HttpClient:
                     meta = {}
                     continue
                 if resp.status_code >= 400:
-                    self._handle_stream_error(resp)
+                    self._handle_stream_error(resp, endpoint)
 
                 server_offset = _header_int(resp, "X-Stream-Offset", 0)
+                # 兼容旧服务端：仍给了响应头就先用；新服务端把 total/version 放首帧
                 remote_total = _header_int(resp, "X-Stream-Total", -1)
                 remote_version = str(resp.headers.get("X-File-Version") or "")
+
+                # 读取首帧（meta）——按明文 JSON 解析，成功后才继续读数据帧
+                try:
+                    first = parse_stream_frame(resp.raw, session_manager.session_key)
+                except ValueError:
+                    raise
+                if first is not None:
+                    try:
+                        meta_obj = json.loads(first.decode("utf-8"))
+                    except Exception:  # noqa: BLE001 - 旧服务端首帧就是数据帧
+                        meta_obj = None
+                    if isinstance(meta_obj, dict) and meta_obj.get("type") == "meta":
+                        server_offset = int(meta_obj.get("range_start", server_offset))
+                        remote_total = int(meta_obj.get("file_size", remote_total))
+                        remote_version = str(meta_obj.get("version") or remote_version)
+                        first = None
+                # `first` 非 None 且不是 meta 帧：属于旧服务端的数据帧，先写入下面
+                pending_first = first
 
                 append = offset > 0
                 reason = ""
@@ -793,6 +855,21 @@ class HttpClient:
                 try:
                     with open(part_path, mode) as f:
                         raw = resp.raw
+
+                        def _write_plain(chunk: bytes) -> None:
+                            """写入一个解密帧并累计进度（含首帧旧服务端数据）。"""
+                            nonlocal downloaded
+                            f.write(chunk)
+                            downloaded += len(chunk)
+                            current = offset + downloaded
+                            if progress_callback:
+                                progress_callback(
+                                    current,
+                                    remote_total if remote_total >= 0 else 0,
+                                )
+
+                        if pending_first is not None:
+                            _write_plain(pending_first)
                         while True:
                             if cancelled_flag and cancelled_flag():
                                 raise DownloadCancelled(_DOWNLOAD_CANCEL_MESSAGE)
@@ -801,19 +878,13 @@ class HttpClient:
                             )
                             if plaintext is None:
                                 break  # 流正常结束
-                            f.write(plaintext)
-                            downloaded += len(plaintext)
+                            _write_plain(plaintext)
                             current = offset + downloaded
                             if current - last_flush >= _PART_META_FLUSH_BYTES:
                                 _save_part_meta(
                                     meta_file, remote_total, remote_version, current,
                                 )
                                 last_flush = current
-                            if progress_callback:
-                                progress_callback(
-                                    current,
-                                    remote_total if remote_total >= 0 else 0,
-                                )
                     current = offset + downloaded
                     if remote_total >= 0 and current != remote_total:
                         raise ApiError(

@@ -71,7 +71,11 @@ venv-win\Scripts\uvicorn src.main:app --host 0.0.0.0 --port 8989 --reload      #
 venv-linux/bin/uvicorn src.main:app --host 0.0.0.0 --port 8989 --reload        # Linux
 ```
 
-启动后访问 API 文档：`http://localhost:8989/docs`
+API 文档默认关闭；需要时设 `JFLOVE_DOCS_ENABLED=1` 后再访问 `http://localhost:8989/docs`。
+（v1.11.5：`/docs`、`/redoc`、`/openapi.json` 默认 404，避免未认证暴露接口清单）
+
+首次初始化管理员需要**一次性引导口令**：未设 `JFLOVE_INIT_ADMIN_TOKEN` 时启动会生成随机口令，
+写入 `jflove-db/init-admin-token.txt`（0600），创建管理员成功后自动失效；三端「创建管理员」页有「引导口令」输入。
 
 ---
 
@@ -220,7 +224,7 @@ python build.py -m all             # 四端统一入口（缺 docker 时 server/
 
 ### 完整接口文档
 
-启动服务后访问 `http://localhost:8989/docs`（Swagger UI）。
+启动服务后（设 `JFLOVE_DOCS_ENABLED=1`）访问 `http://localhost:8989/docs`（Swagger UI）；默认关闭。
 
 ### 离线下载接口（v1.8.0）
 
@@ -289,8 +293,10 @@ python build.py -m all             # 四端统一入口（缺 docker 时 server/
 
 ### 上传临时目录与残留清理
 
-- 分片先写入 `UPLOAD_TEMP_DIR`（默认 `jflove-server/build/upload_tmp/`，Docker 部署在容器内），
+- 分片先写入 `UPLOAD_TEMP_DIR`（默认 `jflove-server/build/tmp/upload/`，Docker 部署在容器内），
   `complete` 时才合并并**原子替换**到虚拟磁盘目录 —— 所以上传过程中目标目录里看不到文件是正常的。
+- **v1.11.4：分片静态加密** —— 分片写入磁盘前用服务端主密钥 AES-256-GCM 包裹（文件头 `JFLV1:`，
+  旧的明文分片仍可读），上传临时目录权限 0700；同机同用户只能看到密文（上一版本是明文落盘）。
 - 后台每小时清理一次：
   1. **空闲 24 小时**的上传会话（客户端崩溃 / 强杀后没人续传）连同其临时目录；
   2. 不在会话中的孤儿分片目录（服务端重启后内存会话丢失）；
@@ -298,6 +304,19 @@ python build.py -m all             # 四端统一入口（缺 docker 时 server/
 - **进程启动后的首轮**用 1 小时阈值：此时内存会话必然为空，1 小时前的目录都是上次运行遗留的。
 - 需手动立即清理时（确认没有正在上传的任务）：停止服务端后执行
   `rm -rf <UPLOAD_TEMP_DIR>/*`，再启动服务端即可。
+
+---
+
+## 远程连接（SSH）凭据存储（v1.11.4 起）
+
+`ssh_connections` 的 `password` / `private_key` / `passphrase` 三列自 v1.11.4 起
+**静态加密入库**：服务层用主密钥（`keyring_crypto.seal_secret`，AES-256-GCM）包装，
+格式 `sealed:<base64>`；接口读取时在服务层解包，列表接口仍只返回 `has_*` 标记。
+升级前的旧明文记录在**首次读取时自动重写为密文**（不丢数据）。
+
+> 此前为「明文列」（D37）；本轮按用户「按照报告修复」授权改为密文。
+> 若主密钥（`JFLOVE_MASTER_KEY_PATH`）丢失，凭据列无法解开（`SshError`），
+> 因此主密钥必须与数据库一同备份，并通过 volume 挂载、不入镜像。
 
 ---
 

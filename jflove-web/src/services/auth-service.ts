@@ -14,7 +14,9 @@ import {
   setServerUrl, setToken, saveUserInfo,
   setTokenExpiresAt, clearSession,
   setRefreshToken, flushSessionWrites,
+  getSessionId, getSessionKey,
 } from '../utils/session';
+import { sha256 } from '@noble/hashes/sha2.js';
 import { resetTokenManager } from '../utils/token-manager';
 import { normalizeServerUrl } from './server-history-service';
 import type {
@@ -59,11 +61,16 @@ export const authService = {
     return resp.exists;
   },
 
-  /** 初始化管理员账号 */
-  async initAdmin(username: string, password: string): Promise<void> {
+  /** 初始化管理员账号（v1.11.4：必须带服务端一次性引导口令） */
+  async initAdmin(
+    username: string,
+    password: string,
+    bootstrapToken = '',
+  ): Promise<void> {
     await httpClient.post('/api/v1/auth/init-admin', {
       username,
       password,
+      bootstrap_token: bootstrapToken,
     });
   },
 
@@ -239,8 +246,37 @@ export const authService = {
     setKeyExchangeTime(Date.now() / 1000);
   },
 
-  /** 刷新会话密钥（用户手动触发，原 session_key 立即失效） */
+  /**
+   * 刷新会话密钥（用户手动触发，原 session_key 立即失效）。
+   *
+   * v1.11.5：与桌面/Android 一致，带旧 `X-Session-ID` 与旧会话密钥 HMAC `proof`
+   * 走 `refresh=true`；服务端验证后会 pop 旧会话（此前 Web 只是普通新握手，
+   * 原 session 并未失效，与按钮文案不符）。
+   */
   async refreshSessionKey(): Promise<void> {
-    await this.resyncSession();
+    const { publicKeyB64, privateKey } = await generateKeyPair();
+    const oldSessionId = getSessionId();
+    const oldSessionKey = getSessionKey();
+    let proof = '';
+    if (oldSessionId && oldSessionKey) {
+      const { hmac } = await import('@noble/hashes/hmac.js');
+      const digest = hmac(
+        sha256,
+        oldSessionKey,
+        new TextEncoder().encode(`${oldSessionId}|${publicKeyB64}`),
+      );
+      let b64 = '';
+      for (const b of digest) b64 += String.fromCharCode(b);
+      proof = btoa(b64).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    const resp = await httpClient.postPlain<KeyExchangeResponse>(
+      '/api/v1/auth/key-exchange',
+      { client_public_key: publicKeyB64, refresh: true, proof },
+      oldSessionId ? { 'X-Session-ID': oldSessionId } : undefined,
+    );
+    const sessionKey = await deriveSessionKey(privateKey, resp.server_public_key);
+    setSessionKey(sessionKey);
+    setSessionId(resp.session_id);
+    setKeyExchangeTime(Date.now() / 1000);
   },
 };

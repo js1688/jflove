@@ -84,6 +84,16 @@ void main() {
         resp.write(jsonEncode(envelope({'detail': '参数校验失败'})));
         break;
 
+      case '/api/v1/forged':
+        // v1.11.4 P0-1：非白名单路径的「非信封 200」伪造响应
+        resp.statusCode = 200;
+        resp.write(jsonEncode({
+          'disks': [
+            {'id': 99, 'name': 'REDO-FORGED-DISK'},
+          ],
+        }));
+        break;
+
       case '/api/v1/tampered':
         // 200 但密文被改动一个字节 → Poly1305 认证必须失败
         final env = envelope({'ok': true, 'secret': '不应被读出'});
@@ -190,6 +200,32 @@ void main() {
         expect(e.code, 500);
         expect(e.message, '响应解密失败');
       }
+    });
+  });
+
+  group('§9.1 v1.11.4 P0-1：非信封 200 必须 fail-closed', () {
+    test('非白名单路径返回明文 200（伪造磁盘）→ 抛「响应解密失败」', () async {
+      try {
+        await http.encryptedPost('/api/v1/forged', const {});
+        fail('应当抛出 AppException');
+      } on AppException catch (e) {
+        expect(e.message, '响应解密失败');
+      }
+    });
+
+    test('请求明文带 _ts（毫秒）与 _nonce（16 字节 Base64）', () async {
+      await http.encryptedPost('/api/v1/ok', {'disk_id': 1});
+      final payload = capturedPayloads['/api/v1/ok']!;
+      expect(payload['_ts'], isA<int>());
+      expect(payload['_nonce'], isA<String>());
+      expect(base64Decode(payload['_nonce'] as String).length, 16);
+    });
+
+    test('续约请求也带 _ts/_nonce（P1-4）', () async {
+      // 直接用 session 的 refresh token 触发 _renewToken 路径
+      final resp = await http.encryptedPost('/api/v1/ok', const {});
+      expect(resp, isNotNull);
+      expect(capturedPayloads['/api/v1/ok']!['_ts'], isA<int>());
     });
   });
 

@@ -17,9 +17,12 @@
   - 私钥（X25519）用完即丢，不持久化。
 """
 
+import asyncio
 import base64
 import hashlib
+import hmac
 import json
+import os
 import secrets
 import time
 import uuid
@@ -28,6 +31,7 @@ from datetime import datetime, timezone, timedelta
 import bcrypt
 import aiosqlite
 
+from src.config import settings as _settings
 from src.config.settings import (
     REFRESH_TOKEN_EXPIRE_DEFAULT_SECONDS,
     SESSION_EXPIRE_HOURS,
@@ -55,6 +59,11 @@ _session_store: dict[str, tuple[bytes, float]] = {}
 #: 内容：user_id / username / role / 下一步动作 / 过期时间 / 失败次数
 _challenges: dict[str, dict] = {}
 
+#: 首次初始化管理员的一次性引导口令（v1.11.4）。
+#: 优先用环境变量 `JFLOVE_INIT_ADMIN_TOKEN`；未设置时首次使用随机生成并写到
+#: `jflove-db/init-admin-token.txt`（0600），成功后立即作废（文件也删除）。
+_init_admin_token: str | None = None
+
 
 # ── 时序防护用的哑哈希 ────────────────────────────────────────────
 # 用户不存在时也要执行一次 bcrypt，否则「不存在≈0ms、存在≈390ms」
@@ -80,26 +89,126 @@ async def check_admin_exists(db: aiosqlite.Connection) -> bool:
     return await user_repository.count_admins(db) > 0
 
 
+def _init_admin_token_path() -> str:
+    """引导口令落盘路径（与主密钥同目录，0600）。"""
+    return os.path.join(
+        os.path.dirname(_settings.MASTER_KEY_PATH), "init-admin-token.txt"
+    )
+
+
+def get_init_admin_token() -> str:
+    """
+    返回本次初始化管理员所需的引导口令。
+
+    口径：
+      - 设置了 `JFLOVE_INIT_ADMIN_TOKEN` → 始终以它为准；
+      - 否则首次调用生成随机口令并写入 0600 文件；已有文件则复用其中内容；
+      - 管理员创建成功后调用 `invalidate_init_admin_token()` 作废。
+    """
+    global _init_admin_token
+    env_token = str(getattr(_settings, "INIT_ADMIN_TOKEN", "") or "").strip()
+    if env_token:
+        return env_token
+    if _init_admin_token:
+        return _init_admin_token
+    path = _init_admin_token_path()
+    try:
+        if os.path.exists(path):
+            # v1.11.5：读到既有口令文件时先确认它确实是 0600（被改宽则收紧）
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
+            with open(path, "r", encoding="utf-8") as f:
+                saved = f.read().strip()
+            if saved:
+                _init_admin_token = saved
+                return saved
+    except OSError:
+        pass
+    token = secrets.token_urlsafe(24)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, (token + "\n").encode("utf-8"))
+        finally:
+            os.close(fd)
+        # O_CREAT 不会改变既有文件的 mode（若被预置成 0644 则 0600 不生效）
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    except OSError as exc:
+        raise RuntimeError(
+            "初始化管理员需要一次性引导口令，但口令文件写入失败；"
+            "请设置环境变量 JFLOVE_INIT_ADMIN_TOKEN 后重启"
+        ) from exc
+    _init_admin_token = token
+    return token
+
+
+def invalidate_init_admin_token() -> None:
+    """管理员创建成功后作废一次性引导口令（环境变量指定的不落盘，不予清除）。"""
+    global _init_admin_token
+    _init_admin_token = None
+    env_token = str(getattr(_settings, "INIT_ADMIN_TOKEN", "") or "").strip()
+    if env_token:
+        return
+    try:
+        os.remove(_init_admin_token_path())
+    except OSError:
+        pass
+
+
+def verify_init_admin_token(token: str) -> bool:
+    """校验初始化管理员引导口令（常量时间比较）。"""
+    expected = get_init_admin_token()
+    return bool(token) and hmac.compare_digest(str(token), expected)
+
+
+#: init-admin 串行化锁（v1.11.5 L1）：空库两个并发请求（都带正确口令）不能各建一个管理员
+_init_admin_lock: asyncio.Lock | None = None
+
+
+def _init_admin_guard() -> asyncio.Lock:
+    """返回守卫 init-admin 的进程内锁（延迟创建，事件循环内使用）。"""
+    global _init_admin_lock
+    if _init_admin_lock is None:
+        _init_admin_lock = asyncio.Lock()
+    return _init_admin_lock
+
+
 async def init_admin(
-    db: aiosqlite.Connection, username: str, password: str
+    db: aiosqlite.Connection, username: str, password: str, bootstrap_token: str = ""
 ) -> None:
     """
     初始化管理员账号（仅允许创建一次）。
 
+    v1.11.5：必须提供与服务器一致的一次性引导口令（避免空库首个调用者直接接管）；
+    检查「是否已存在」与创建在同一把锁内完成，避免并发请求各建一个管理员。
+
     :param db: 数据库连接
     :param username: 管理员用户名
     :param password: 明文密码（内部 bcrypt 哈希存储）
-    :raises ValueError: 管理员已存在，或密码强度不合规
+    :param bootstrap_token: 一次性引导口令
+    :raises ValueError: 管理员已存在、引导口令错误，或密码强度不合规
     """
-    if await check_admin_exists(db):
-        raise ValueError("管理员账号已存在")
-    # 密码策略校验（不合规抛 ValueError，消息可直接展示）
-    from src.utils.password_policy import validate_password
+    async with _init_admin_guard():
+        if await check_admin_exists(db):
+            raise ValueError("管理员账号已存在")
+        if not verify_init_admin_token(bootstrap_token):
+            raise PermissionError(
+                "初始化管理员需要一次性引导口令（见服务端启动日志或 jflove-db/init-admin-token.txt）"
+            )
+        # 密码策略校验（不合规抛 ValueError，消息可直接展示）
+        from src.utils.password_policy import validate_password
 
-    validate_password(password, username=username)
-    password_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
-    await user_repository.create(db, username, password_hash, role="admin")
-    logger.info("管理员账号已创建: %s", username)
+        validate_password(password, username=username)
+        password_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+        await user_repository.create(db, username, password_hash, role="admin")
+        invalidate_init_admin_token()
+        logger.info("管理员账号已创建: %s", username)
 
 
 async def key_exchange(client_public_key: str, client_ip: str = "unknown") -> dict:
@@ -130,17 +239,40 @@ async def key_exchange(client_public_key: str, client_ip: str = "unknown") -> di
     return {"session_id": session_id, "server_public_key": server_public_key}
 
 
+def _refresh_proof(session_key: bytes, session_id: str, client_public_key: str) -> str:
+    """
+    计算刷新会话所需的旧会话密钥证明。
+
+    协议：`HMAC-SHA256(session_key, session_id + "|" + client_public_key)` 的
+    URL-safe Base64（去掉 `=`）。无证明者无法顶掉受害者会话（v1.11.4）。
+    """
+    message = (session_id + "|" + client_public_key).encode("utf-8")
+    digest = hmac.new(session_key, message, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+
 async def refresh_key_exchange(
-    old_session_id: str, client_public_key: str, client_ip: str = "unknown"
+    old_session_id: str,
+    client_public_key: str,
+    client_ip: str = "unknown",
+    proof: str = "",
 ) -> dict:
     """
-    刷新会话密钥：废弃旧会话密钥，重新执行密钥交换。
+    刷新会话密钥：验证旧会话密钥证明后，废弃旧会话密钥并重新交换。
 
     :param old_session_id: 旧会话 ID
     :param client_public_key: 新的客户端公钥（Base64）
     :param client_ip: 客户端 IP
+    :param proof: `_refresh_proof()` 生成的旧会话密钥证明
     :returns: {"session_id": str, "server_public_key": str}
+    :raises ValueError: 缺少/非法证明，或旧会话不存在
     """
+    old_key = get_session_key(old_session_id)
+    if not old_key:
+        raise ValueError("旧会话不存在或已过期，请重新登录")
+    expected = _refresh_proof(old_key, old_session_id, client_public_key)
+    if not proof or not hmac.compare_digest(str(proof), expected):
+        raise ValueError("刷新会话需要旧会话密钥证明")
     _session_store.pop(old_session_id, None)
     return await key_exchange(client_public_key, client_ip)
 

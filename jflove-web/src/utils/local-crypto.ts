@@ -19,10 +19,21 @@
  * ## 诚实的安全边界（必须让使用者知道）
  *
  * 这个方案**不能**抵御 XSS —— 攻击者若能在同源执行任意 JS，
- * 他可以直接调用本模块的解密函数拿到明文。它挡住的是：
- *   - 有人直接翻浏览器 profile 目录里的 LevelDB 文件（只有密文）；
+ * 他可以直接调用本模块的解密函数拿到明文。
+ *
+ * v1.11.4 修正（上一版表述过度）：DEK 存在**同一个浏览器 profile** 的
+ * IndexedDB（`jflove-local/keys/local-dek`，未加密的 32 字节），密文在同 profile
+ * 的 localStorage。因此**能读该 profile 目录的离线工具可以同时拿到 DEK 与密文**，
+ * 逐窗口试解即可还原 token / refresh token / 用户名（本轮实测：offset 1042 命中
+ * DEK 并解出凭据）。所以本模块**不挡**「有人拷贝整个 profile 离线分析」。
+ *
+ * 它实际能挡/能提高门槛的是：
+ *   - 只扫 localStorage / 只读单个 LevelDB 值的工具（拿到的是密文）；
  *   - 其他源的页面读取（同源策略）；
- *   - 备份/同步工具扫描 localStorage（只有密文）。
+ *   - 浏览器扩展/同步工具顺手扫描 localStorage 的明文检索。
+ *
+ * 若要真正挡住「拷贝 profile」，需要把 DEK 换成不可导出、且不能与密文同 profile
+ * （如服务端下发 + 口令派生），属后续版本产品决策。
  *
  * **真正的 Web 端安全靠的是**：不引入 XSS（DOMPurify 清洗已有）、
  * 短命 token（1 小时）、refresh token 一次性可吊销。

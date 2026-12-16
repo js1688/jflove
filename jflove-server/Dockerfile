@@ -5,7 +5,7 @@
 FROM python:3.14-slim
 
 LABEL maintainer="jflove devops"
-LABEL version="1.11.4"
+LABEL version="1.11.5"
 LABEL description="JFLove 后端服务（FastAPI + SQLite + 端到端加密）"
 
 WORKDIR /app
@@ -62,6 +62,11 @@ RUN python -c "import imageio_ffmpeg, os; os.chmod(imageio_ffmpeg.get_ffmpeg_exe
 
 # 业务源代码
 COPY src /app/src
+
+# v1.11.4：镜像内不含主密钥 / JWT 签名私钥 / 初始化引导口令。
+# 这些文件属部署侧密钥，必须通过 volume 挂载到 /app/jflove-db（见 README 部署说明）。
+# 构建脚本 build.py 已断言 build context 不存在 *.pem 与 init-admin-token.txt。
+RUN mkdir -p /app/jflove-db
 
 # 启动器（不动业务源代码，仅在 import src.main 前覆盖 DB_PATH）
 COPY run_server.py /app/run_server.py

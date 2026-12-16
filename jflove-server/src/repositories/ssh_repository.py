@@ -8,8 +8,9 @@ SSH 连接配置数据访问层（v1.10.0 新增）
 1. **按账号隔离**：所有面向用户的读取/写入都带 `user_id` 条件。
    把条件放进 SQL，而不是"查出来再判断归属"——后者只要漏一个调用点就是越权。
    他人记录一律按**不存在**处理（上层抛 404）。
-2. **凭据明文列**：`password` / `private_key` / `passphrase` 按用户裁决明文存储（D37），
-   列表只返回 `has_*` 标记，不返回原文。
+2. **凭据静态加密列**：`password` / `private_key` / `passphrase` 自 v1.11.4 起由
+   服务层用主密钥包裹（`sealed:...`）入库，读取时在服务层解包；旧明文记录在
+   首次读取时自动重写为密文。列表只返回 `has_*` 标记，不返回原文。
 3. **软删除**：不做列级 UNIQUE（软删除会让已删名字永久占用，依据 `users` 的教训）。
 """
 
@@ -76,7 +77,7 @@ def _summary(row: aiosqlite.Row) -> dict[str, Any]:
 
 
 def _full(row: aiosqlite.Row) -> dict[str, Any]:
-    """把全量行转成普通字典（含凭据原文 + 派生标记）"""
+    """把全量行转成普通字典（凭据列为静态密文，由服务层解包 + 派生标记）"""
     data = dict(row)
     data["has_password"] = bool(data.get("password"))
     data["has_private_key"] = bool(data.get("private_key"))

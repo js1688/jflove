@@ -15,6 +15,10 @@ from typing import Any
 import aiosqlite
 
 from src.repositories import ssh_repository as repo
+from src.utils import keyring_crypto
+from src.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 #: 连接后执行命令的最大长度（单行）
 MAX_INIT_COMMAND = 1024
@@ -164,14 +168,53 @@ async def assert_no_cycle(
             raise SshError(f"跳板链路超过 {MAX_JUMP_DEPTH} 级")
 
 
+#: SSH 凭据字段（v1.11.4 起静态加密入库；读时兼容旧明文并异步重写）
+_CREDENTIAL_FIELDS = ("password", "private_key", "passphrase")
+
+
+def _seal_credential(field: str, value: Any) -> str:
+    """把凭据明文包裹为静态密文；空值保持空串（has_* 判据仍成立）。"""
+    text = str(value or "")
+    if not text:
+        return ""
+    return "sealed:" + keyring_crypto.seal_secret(text, f"ssh-cred:{field}")
+
+
+def _open_credential(field: str, value: Any) -> tuple[str, bool]:
+    """
+    解开凭据。
+
+    :returns: `(明文, 是否旧明文)`；带 `sealed:` 前缀解不开时抛 SshError，
+    不带前缀按旧明文返回（由调用方重写为密文）。
+    """
+    text = str(value or "")
+    if not text:
+        return "", False
+    if not text.startswith("sealed:"):
+        return text, True
+    try:
+        return keyring_crypto.open_secret(text[len("sealed:"):], f"ssh-cred:{field}"), False
+    except ValueError as exc:
+        raise SshError("凭据密文无法解开（主密钥不匹配或数据损坏）") from exc
+
+
+def _seal_credentials(data: dict[str, Any]) -> dict[str, Any]:
+    """返回凭据字段已加密的副本（其余字段原样）。"""
+    out = dict(data)
+    for field in _CREDENTIAL_FIELDS:
+        if field in out:
+            out[field] = _seal_credential(field, out[field])
+    return out
+
+
 async def create_connection(db: aiosqlite.Connection, user_id: int, body: dict) -> int:
-    """新建连接（校验 + 跳板环检测 + 落库）"""
+    """新建连接（校验 + 跳板环检测 + 落库；凭据静态加密）"""
     data = normalize(body, is_create=True)
     if data["ssh_group_id"]:
         if await repo.find_group(db, user_id, data["ssh_group_id"]) is None:
             raise SshError("分组不存在", status=404)
     await assert_no_cycle(db, user_id, 0, data["jump_connection_id"])
-    return await repo.insert_connection(db, user_id, data)
+    return await repo.insert_connection(db, user_id, _seal_credentials(data))
 
 
 async def update_connection(
@@ -244,6 +287,10 @@ async def update_connection(
     elif body.get("passphrase"):
         # 只改口令（例如口令填错但私钥本身没问题）
         fields["passphrase"] = data["passphrase"]
+    # v1.11.4：仅对凭据字段做静态加密（空串 = 显式清空，保持空串）
+    for field in _CREDENTIAL_FIELDS:
+        if field in fields:
+            fields[field] = _seal_credential(field, fields[field])
     if await repo.update_connection(db, user_id, connection_id, fields) is False:
         raise SshError("没有可更新的字段")
 
@@ -251,10 +298,23 @@ async def update_connection(
 async def get_connection(
     db: aiosqlite.Connection, user_id: int, connection_id: int
 ) -> dict[str, Any]:
-    """读取连接全量（含凭据），附带私钥指纹供 UI 展示"""
+    """
+    读取连接全量（含凭据明文），附带私钥指纹供 UI 展示。
+
+    v1.11.4：库里的 `password` / `private_key` / `passphrase` 是静态密文，
+    读出时解包；遇到升级前的旧明文记录则顺手重写为密文（一次性迁移）。
+    """
     row = await repo.find_connection(db, user_id, connection_id)
     if row is None:
         raise SshError("连接不存在", status=404)
+    legacy_fields: dict[str, Any] = {}
+    for field in _CREDENTIAL_FIELDS:
+        plain, was_legacy = _open_credential(field, row.get(field))
+        row[field] = plain
+        if was_legacy:
+            legacy_fields[field] = _seal_credential(field, plain)
+    if legacy_fields:
+        await repo.update_connection(db, user_id, connection_id, legacy_fields)
     row["private_key_fingerprint"] = private_key_fingerprint(row.get("private_key", ""))
     return row
 
@@ -280,12 +340,14 @@ async def duplicate_connection(
     if row is None:
         raise SshError("连接不存在", status=404)
     data = {k: row[k] for k in (
-        "ssh_group_id", "host", "port", "username", "auth_type", "mode", "password",
-        "private_key", "passphrase", "jump_connection_id", "terminal_type",
-        "charset", "init_command", "host_key_fingerprint",
+        "ssh_group_id", "host", "port", "username", "auth_type", "mode",
+        "jump_connection_id", "terminal_type", "charset", "init_command",
+        "host_key_fingerprint",
     )}
+    for field in _CREDENTIAL_FIELDS:
+        data[field], _legacy = _open_credential(field, row.get(field))
     data["name"] = f"{row['name']} 副本"
-    return await repo.insert_connection(db, user_id, data)
+    return await repo.insert_connection(db, user_id, _seal_credentials(data))
 
 
 # ── 分组 ─────────────────────────────────────────────

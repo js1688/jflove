@@ -41,6 +41,7 @@ import {
   isUserCustomizedShortcut,
 } from '../components/scratch/ShortcutsSettingsDialog';
 import { FileAssocSettings } from '../components/scratch/FileAssocSettings';
+import { scratchService } from '../services/scratch-service';
 import type { VirtualDisk } from '../types/models';
 
 /**
@@ -109,6 +110,8 @@ export function SettingsPage() {
 
   // 本地存储加密状态（v1.11.2）：数据源是 Python 桥的 security.localEncryptionStatus
   const [encReport, setEncReport] = useState<LocalEncryptionReport | null>(null);
+  // v1.11.4 P2-8：草稿是明文，提供一键清空入口
+  const [showClearDrafts, setShowClearDrafts] = useState(false);
   const [encLoading, setEncLoading] = useState(false);
   const [encError, setEncError] = useState<string | null>(null);
 
@@ -465,6 +468,22 @@ export function SettingsPage() {
               </div>
               <FileAssocSettings />
             </div>
+
+            {/* ③ 草稿（v1.11.4 P2-8）：草稿目录明文存放，提供清空入口 */}
+            <div className="border-t border-line-subtle pt-3">
+              <div className="mb-1 text-[13px] text-fg">草稿（明文）</div>
+              <div className="mb-2 text-[11.5px] leading-relaxed text-subtle">
+                文本编辑器草稿保存在本机 storage/scratch/ 目录且不加密（需求 §5 决策）。
+                敏感内容编辑后请及时关闭标签或清空草稿；清空不可恢复，不影响已保存文件。
+              </div>
+              <Button
+                size="sm"
+                icon="delete"
+                onClick={() => setShowClearDrafts(true)}
+              >
+                清空全部草稿
+              </Button>
+            </div>
           </div>
         </Section>
 
@@ -492,6 +511,26 @@ export function SettingsPage() {
           danger
           onConfirm={handleLogout}
           onCancel={() => setShowLogoutConfirm(false)}
+        />
+      )}
+
+      {showClearDrafts && (
+        <ConfirmDialog
+          title="清空全部草稿"
+          message="将删除本机 storage/scratch/ 下的全部草稿（明文），不可恢复；已保存的文件不受影响。"
+          confirmLabel="清空"
+          danger
+          onConfirm={async () => {
+            setShowClearDrafts(false);
+            try {
+              const res = await scratchService.clearAllDrafts();
+              if (res && res.ok) toast.success('草稿已清空');
+              else toast.error('清空失败');
+            } catch (e) {
+              toast.error('清空失败', e instanceof Error ? e.message : undefined);
+            }
+          }}
+          onCancel={() => setShowClearDrafts(false)}
         />
       )}
 

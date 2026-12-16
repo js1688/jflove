@@ -133,6 +133,91 @@ function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
 }
 
 /**
+ * 下载流的加密 meta 帧（v1.11.4）。
+ *
+ * 服务端 `/files/download` 在请求带 `meta_frame=true` 时首帧改为加密 JSON：
+ * `{type:"meta", file_size, range_start, version}`。解析并消费该帧后，把剩余
+ * 原始密文字节包装回 ReadableStream，供调用方继续按帧解密（`decryptStream`）。
+ *
+ * @param stream 原始加密流
+ * @param sessionKey 会话密钥
+ * @returns `{meta, stream}`；首帧不是 meta（旧服务端）时 meta 为 null
+ */
+export async function splitDownloadMetaFrame(
+  stream: ReadableStream<Uint8Array>,
+  sessionKey: Uint8Array,
+): Promise<{ meta: DownloadMeta | null; stream: ReadableStream<Uint8Array> }> {
+  const reader = stream.getReader();
+  let buffer: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
+  let meta: DownloadMeta | null = null;
+
+  // 读第一个完整帧（4B 长度 + 帧体）
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer = concatBytes(buffer, value);
+    if (buffer.length < 4) continue;
+    const frameLen = new DataView(buffer.buffer, buffer.byteOffset, 4).getUint32(0, false);
+    if (buffer.length < 4 + frameLen) continue;
+    const frameBody = buffer.slice(4, 4 + frameLen);
+    let plain: Uint8Array;
+    try {
+      plain = decryptStreamChunk(sessionKey, frameBody);
+    } catch {
+      // 首帧解不开：交回调用方按原有逐帧解密报错（保持单一错误来源）
+      const rest = concatBytes(buffer, new Uint8Array(0));
+      return { meta: null, stream: wrapBufferedStream(rest, reader) };
+    }
+    try {
+      const obj = JSON.parse(new TextDecoder().decode(plain)) as DownloadMeta;
+      if (obj && obj.type === 'meta') {
+        meta = obj;
+        buffer = buffer.slice(4 + frameLen);
+      }
+    } catch {
+      // 首帧不是 JSON ⇒ 旧服务端的普通数据帧，保留缓冲区原样
+    }
+    break;
+  }
+
+  return { meta, stream: wrapBufferedStream(buffer, reader) };
+}
+
+/** 下载 meta 帧明文形状（v1.11.4） */
+export interface DownloadMeta {
+  type: string;
+  file_size?: number;
+  range_start?: number;
+  version?: string;
+}
+
+/** 把已读缓冲 + 剩余 reader 重新包装为 ReadableStream（原始密文字节） */
+function wrapBufferedStream(
+  initial: Uint8Array<ArrayBufferLike>,
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+): ReadableStream<Uint8Array> {
+  let buffered: Uint8Array<ArrayBufferLike> = initial;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (buffered.length > 0) {
+        controller.enqueue(buffered);
+        buffered = new Uint8Array(0);
+        return;
+      }
+      const { done, value } = await reader.read();
+      if (done) {
+        controller.close();
+        return;
+      }
+      controller.enqueue(value);
+    },
+    cancel() {
+      return reader.cancel();
+    },
+  });
+}
+
+/**
  * 解密错误信封并提取 detail（v1.4.2 hotfix）。
  *
  * 后端非 2xx 错误响应均为加密信封 `{"nonce","ciphertext"}`（§9.1），
@@ -150,7 +235,9 @@ async function tryDecryptStreamError(
       const parsed = JSON.parse(new TextDecoder().decode(decrypted)) as { detail?: string };
       return parsed.detail || '';
     }
-    return json.detail || '';
+    // v1.11.5 P0-1：`/api/v1/files/stream` 是受保护接口，不是明文白名单。
+    // 非信封错误（中间人伪造）只能给通用文案，不展示明文 detail。
+    return '流式请求失败（响应无法验证）';
   } catch {
     return '';
   }
@@ -195,6 +282,8 @@ export async function openEncryptedStream(
         : path);
 
   // 加密 query 信封（与 http-client 的 getQueryEncrypted 同款：URL 不泄露业务明文）
+  // v1.11.5 P1-4：与普通请求一致带 `_ts`/`_nonce` 防重放
+  const replayNonceBytes = crypto.getRandomValues(new Uint8Array(16));
   const payload = JSON.stringify({
     token: session.token,
     disk_id: diskId,
@@ -202,18 +291,21 @@ export async function openEncryptedStream(
     filename,
     range_start: rangeStart,
     range_end: rangeEnd,
+    _ts: Date.now(),
+    _nonce: btoa(String.fromCharCode(...replayNonceBytes)),
     // v1.4.2：修复产物验证播放（>0 时服务端流式返回该修复任务产物）
     ...(repairTaskId && repairTaskId > 0 ? { repair_task_id: repairTaskId } : {}),
     // v1.4.2 hotfix：声明 Web 端仅接受 MSE 可流式格式，
     // 服务端对不可流式文件返回 415 + [MEDIA_NEEDS_REPAIR] 引导修复
     mse_only: 1,
   });
+  // v1.11.4 P2-9：不再把信封放 URL query；改 POST + 加密 body，加兼容头让
+  // 服务端把它路由到原 GET 路由（旧 GET 客户端过渡期仍可用）。
   const { nonce, ciphertext } = encryptEnvelope(
     session.sessionKey,
     new TextEncoder().encode(payload),
   );
-  const query = new URLSearchParams({ nonce, ciphertext }).toString();
-  const url = `${session.serverUrl}/api/v1/files/stream?${query}`;
+  const url = `${session.serverUrl}/api/v1/files/stream`;
 
   const controller = new AbortController();
   // 外部 signal 中止时级联中止后端请求
@@ -223,8 +315,13 @@ export async function openEncryptedStream(
   }
 
   const resp = await fetch(url, {
-    method: 'GET',
-    headers: { 'X-Session-ID': session.sessionId },
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Session-ID': session.sessionId,
+      'X-JFLove-Read-Method': 'GET',
+    },
+    body: JSON.stringify({ nonce, ciphertext }),
     signal: controller.signal,
   });
   if (!resp.ok) {

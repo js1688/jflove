@@ -64,7 +64,7 @@ def _install_responses(monkeypatch, responses: list) -> dict:
     """把 HTTP 发送层替换为按顺序返回预置响应（记录请求次数）"""
     state: dict = {"send": 0}
 
-    def fake_send(_send_fn):
+    def fake_send(_send_fn, **_kwargs):
         state["send"] += 1
         return responses.pop(0)
 
@@ -132,18 +132,21 @@ def test_版本变化时删除part从头下载(monkeypatch, tmp_path):
     with open(part_path, "wb") as f:
         f.write(b"OLD")
     meta = _write_meta(meta_path, 6, "6:aaa", 3)
-    _install_frames(monkeypatch, [b"NEW", b"FIL"])
+    # v1.11.4：首帧是加密 meta 帧（file_size/version），之后才是数据帧
+
+    def _meta(version: str, start: int) -> bytes:
+        return json.dumps({
+            "type": "meta", "file_size": 6, "range_start": start,
+            "version": version,
+        }).encode()
+
+    _install_frames(monkeypatch, [
+        _meta("6:bbb", 3),
+        _meta("6:bbb", 0), b"NEW", b"FIL",
+    ])
     responses = [
-        _FakeResponse(200, {
-            "X-Stream-Offset": "3",
-            "X-Stream-Total": "6",
-            "X-File-Version": "6:bbb",
-        }),
-        _FakeResponse(200, {
-            "X-Stream-Offset": "0",
-            "X-Stream-Total": "6",
-            "X-File-Version": "6:bbb",
-        }),
+        _FakeResponse(200, {"X-Stream-Offset": "3"}),
+        _FakeResponse(200, {"X-Stream-Offset": "0"}),
     ]
     first_resp = responses[0]
     state = _install_responses(monkeypatch, responses)

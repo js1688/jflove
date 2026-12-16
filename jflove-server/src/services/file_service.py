@@ -53,6 +53,31 @@ _SESSION_UUID_RE = re.compile(r"^[0-9a-fA-F-]{36}$")
 _CHUNK_FILE_RE = re.compile(r"^[0-9]{6}\.chunk$")
 _UPLOAD_PART_RE = re.compile(r"^\.(.+?)\.jflove-upload-([0-9a-fA-F-]{36})\.part$")
 
+# 上传分片静态加密（v1.11.4）：分片写入磁盘前用服务端主密钥包裹，合并时解包。
+# 目录仍保留 `<index>.chunk` 命名（扫描/恢复逻辑不变），文件内容改为
+# `JFLV1` + base64(nonce + AES-GCM 密文)；旧的明文分片（升级前的会话）仍兼容读取。
+_CHUNK_MAGIC = b"JFLV1:"
+
+
+def _seal_chunk(data: bytes) -> bytes:
+    """把上传分片明文包裹为静态密文（AES-256-GCM，主密钥 + 用途标签）。"""
+    from src.utils.keyring_crypto import seal_secret
+
+    sealed = seal_secret(data.hex(), "upload-chunk")
+    return _CHUNK_MAGIC + sealed.encode("ascii")
+
+
+def _open_chunk(payload: bytes) -> bytes:
+    """解开上传分片（兼容旧明文分片：无 magic 时原样返回）。"""
+    if not payload.startswith(_CHUNK_MAGIC):
+        return payload
+    from src.utils.keyring_crypto import open_secret
+
+    return bytes.fromhex(
+        open_secret(payload[len(_CHUNK_MAGIC):].decode("ascii"), "upload-chunk")
+    )
+
+
 # 内存上传会话存储：upload_id -> 会话元数据字典（启动时由磁盘 session.json 恢复）
 _upload_sessions: dict[str, dict] = {}
 #: 内容指纹索引：fingerprint -> upload_id（init 幂等复用）
@@ -736,6 +761,11 @@ async def init_upload_ex(
         upload_id = str(uuid.uuid4())
         tmp_dir = os.path.join(UPLOAD_TEMP_DIR, upload_id)
         os.makedirs(tmp_dir, exist_ok=True)
+        # v1.11.4：上传临时目录仅本进程用户可读写（分片本身也已静态加密）
+        try:
+            os.chmod(tmp_dir, 0o700)
+        except OSError:
+            pass
         session = {
             "upload_id": upload_id,
             "owner_user_id": user_id,
@@ -863,8 +893,10 @@ async def upload_chunk(upload_id: str, chunk_index: int, chunk_data: bytes) -> N
         raise ValueError("分片大小非法")
 
     chunk_path = os.path.join(session["tmp_dir"], f"{chunk_index:06d}.chunk")
+    # v1.11.4：分片静态加密（主密钥 AEAD 包裹），同机磁盘读不到上传明文
+    sealed = _seal_chunk(chunk_data)
     async with aiofiles.open(chunk_path, "wb") as f:
-        await f.write(chunk_data)
+        await f.write(sealed)
     session["received"].add(chunk_index)
     now = time.time()
     session["updated_at"] = now
@@ -901,7 +933,7 @@ def _merge_chunks_worker(upload_id: str, session: dict, tmp_file: str) -> str:
         for i in range(total):
             chunk_path = os.path.join(session["tmp_dir"], f"{i:06d}.chunk")
             with open(chunk_path, "rb") as handle:
-                data = handle.read()
+                data = _open_chunk(handle.read())
             sha256.update(data)
             out.write(data)
             processed += len(data)

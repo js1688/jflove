@@ -44,6 +44,8 @@ export function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  // v1.11.4：初始化管理员需要服务端一次性引导口令（防空库首个调用者接管）
+  const [bootstrapToken, setBootstrapToken] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -108,10 +110,14 @@ export function LoginPage() {
       setError('两次输入的密码不一致');
       return;
     }
+    if (!bootstrapToken.trim()) {
+      setError('请输入服务端启动日志 / 服务端数据目录 init-admin-token.txt 中的引导口令');
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
-      await authService.initAdmin(username.trim(), password);
+      await authService.initAdmin(username.trim(), password, bootstrapToken.trim());
       // 初始化管理员成功后自动登录
       await login(username.trim(), password);
     } catch (e) {
@@ -119,7 +125,7 @@ export function LoginPage() {
     } finally {
       setLoading(false);
     }
-  }, [username, password, confirmPassword, login]);
+  }, [username, password, confirmPassword, bootstrapToken, login]);
 
   // 登录
   const handleLogin = useCallback(async () => {
@@ -279,6 +285,16 @@ export function LoginPage() {
               type="password"
               value={confirmPassword}
               onChange={e => setConfirmPassword(e.target.value)}
+              className="input"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[13px] font-medium text-muted">引导口令</label>
+            <input
+              type="password"
+              value={bootstrapToken}
+              onChange={e => setBootstrapToken(e.target.value)}
+              placeholder="服务端启动日志 / 服务端数据目录的 init-admin-token.txt"
               className="input"
             />
           </div>

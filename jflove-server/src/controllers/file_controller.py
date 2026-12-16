@@ -397,18 +397,31 @@ def _build_encrypted_file_stream(file_path: str, session_key: bytes):
 
 
 def _build_encrypted_range_stream(
-    file_path: str, session_key: bytes, start: int, file_size: int
+    file_path: str,
+    session_key: bytes,
+    start: int,
+    file_size: int,
+    meta: dict | None = None,
 ):
     """
-    v1 纯数据帧 + 字节 Range（v1.9.0 下载断点续传）。
+    字节 Range 下载的加密帧流。
 
-    与 `_build_encrypted_file_stream` 帧格式完全一致（无 v2 meta 帧），
-    只从 `start` 开始读到文件末尾；客户端逐帧解密后追加写入本地 part。
+    v1.9.0：纯数据帧 + 字节 Range（客户端逐帧解密后追加写 part）。
+    v1.11.4：请求带 `meta_frame=true` 时，首帧改为加密的 JSON 元数据帧
+    （`file_size` / `version` / `range_start`），**响应头不再返回精确文件大小与
+    版本标识**（避免 MITM 仅看响应头得知文件大小）；旧客户端不带该参数时
+    仍收到纯数据帧（只是拿不到 total/version，续传会保守从头下载）。
 
     :param start: 起始字节偏移（调用方已校验 0 <= start <= file_size）
     :param file_size: 文件总大小
+    :param meta: 可选的元数据（含 version），传入时首帧输出加密 meta 帧
     """
     def _gen():
+        if meta is not None:
+            yield encrypt_stream_chunk(
+                session_key,
+                json.dumps(meta, ensure_ascii=False).encode("utf-8"),
+            )
         with open(file_path, "rb") as f:
             f.seek(start)
             remaining = max(0, file_size - start)
@@ -428,12 +441,15 @@ def _build_encrypted_range_stream(
         "校验读取权限后，把文件按 64KB 明文切片，每片独立 ChaCha20-Poly1305 加密\n"
         "后以 [4B 长度][12B nonce][密文+认证标签] 帧格式流式返回。\n\n"
         "v1.9.0：支持 `range_start` 从指定字节偏移开始（断点续传）；响应头返回\n"
-        "`X-Stream-Offset` / `X-Stream-Total` / `X-File-Version`，不保存服务端下载临时文件。\n\n"
+        "`X-Stream-Offset`，不保存服务端下载临时文件。\n"
+        "v1.11.4：精确的 `file_size` / `version` 放在加密 meta 帧里（请求体带\n"
+        "`meta_frame=true`），响应头不再返回 `X-Stream-Total` / `X-File-Version`。\n\n"
         "请求体（加密后）字段：\n"
         "- `token`：JWT 令牌\n"
         "- `disk_id`：虚拟磁盘 ID\n"
         "- `path`：文件相对路径\n"
-        "- `range_start`：起始字节偏移（默认 0；越界返回 416）"
+        "- `range_start`：起始字节偏移（默认 0；越界返回 416）\n"
+        "- `meta_frame`（可选）：true 时首帧返回加密元数据帧"
     ),
 )
 async def download_file(request: Request, db: aiosqlite.Connection = Depends(get_db)):
@@ -459,15 +475,19 @@ async def download_file(request: Request, db: aiosqlite.Connection = Depends(get
     if not session_key:
         raise HTTPException(status_code=401, detail="会话已失效")
 
-    # 注意：响应头不携带文件名/路径/用户标识；只放偏移、总大小与版本标识
+    # v1.11.4：精确文件大小与版本标识改放进加密 meta 帧（请求带 meta_frame=true）。
+    # 响应头仍只保留偏移（客户端自己请求过的值）与协议标记，不泄漏文件名/路径/大小。
+    want_meta = bool(body.get("meta_frame"))
+    meta = (
+        {"type": "meta", "file_size": file_size, "range_start": start, "version": version}
+        if want_meta else None
+    )
     return StreamingResponse(
-        _build_encrypted_range_stream(file_path, session_key, start, file_size),
+        _build_encrypted_range_stream(file_path, session_key, start, file_size, meta),
         media_type="application/octet-stream",
         headers={
             "X-Encrypted-Stream": "v1",
             "X-Stream-Offset": str(start),
-            "X-Stream-Total": str(file_size),
-            "X-File-Version": version,
         },
     )
 

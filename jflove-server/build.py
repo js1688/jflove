@@ -60,6 +60,41 @@ _INITIAL_CONFIG_ROWS: dict[str, str] = {
 }
 
 
+def assert_no_key_material_in_context() -> None:
+    """
+    发布阻塞项（v1.11.4）：docker build context 里不得出现服务端密钥/引导口令。
+
+    同机磁盘上的 `jflove-db/*.pem`（主密钥 / JWT 签名私钥）与 `init-admin-token.txt`
+    属部署侧密钥，必须挂载 volume，不能打镜像。任何匹配文件出现即中止构建。
+    """
+    # 只检查会被复制进镜像的业务目录：jflove-db（密钥源）、src、db（构建暂存）。
+    # 不扫 venv/site-packages（certifi 的 cacert.pem 是合法证书包，不是本服务密钥）。
+    candidates: list[Path] = []
+    for sub in ("jflove-db", "src", "db"):
+        base = ROOT / sub
+        if base.is_dir():
+            candidates.extend(p for p in base.rglob("*") if p.is_file())
+    hits = [
+        str(p.relative_to(ROOT)) for p in candidates
+        if p.suffix == ".pem" or p.name == "init-admin-token.txt"
+    ]
+    if hits:
+        fail(
+            "构建上下文包含密钥/引导口令文件，禁止打入镜像："
+            + ", ".join(sorted(hits)[:10])
+            + "（请放到仓库 jflove-db/ 并挂载 volume）"
+        )
+    # Dockerfile 的 COPY 指令不得把密钥材料复制进镜像（注释/说明文字不算）
+    dockerfile_lines = (ROOT / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    for line in dockerfile_lines:
+        stripped = line.strip()
+        if stripped.startswith("#") or not stripped.upper().startswith("COPY"):
+            continue
+        if "jflove-db" in stripped or ".pem" in stripped or "init-admin-token" in stripped:
+            fail(f"Dockerfile COPY 不得包含密钥材料：{stripped[:100]}")
+    log("构建上下文密钥/引导口令文件检查通过（jflove-db/src/db 无 *.pem / init-admin-token.txt）")
+
+
 def assert_version_consistent() -> None:
     """发布阻塞项：校验模块内版本号与 version.json 一致，不一致直接失败"""
     issues = sync_version.check_consistency("server")
@@ -197,6 +232,7 @@ def main() -> None:
 
     log(f"=== jflove-server v{tag} 构建开始 ===")
     assert_prod_db_empty()
+    assert_no_key_material_in_context()
     stage_prod_db()
     try:
         docker_build(tag, args.no_cache)

@@ -556,7 +556,8 @@ class TransferService {
           rethrow;
         }
 
-        final version = resp.header('X-File-Version');
+        // v1.11.4：精确版本/大小由加密 meta 帧下发；旧服务端回退响应头
+        final version = resp.meta.version ?? resp.header('X-File-Version');
         if (start > 0 &&
             savedVersion.isNotEmpty &&
             version.isNotEmpty &&
@@ -568,7 +569,9 @@ class TransferService {
           savedVersion = '';
           continue;
         }
-        final total = int.tryParse(resp.header('X-Stream-Total')) ?? task.fileSize;
+        final total = resp.meta.fileSize ??
+            int.tryParse(resp.header('X-Stream-Total')) ??
+            task.fileSize;
         await metaFile.writeAsString(
           jsonEncode({'version': version, 'size': total, 'offset': start}),
         );
@@ -578,8 +581,9 @@ class TransferService {
         throw const AppException(code: 500, message: '下载失败，请重试');
       }
 
-      final expectedTotal =
-          int.tryParse(resp.header('X-Stream-Total')) ?? task.fileSize;
+      final expectedTotal = resp.meta.fileSize ??
+          int.tryParse(resp.header('X-Stream-Total')) ??
+          task.fileSize;
       final sink = part.openWrite(
         mode: start > 0 ? FileMode.append : FileMode.write,
       );

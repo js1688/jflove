@@ -538,6 +538,73 @@ def assert_winpty_bundled(mode: str) -> None:
     log(f"winpty 运行时助手已随包：{_rel(base)}")
 
 
+def _pyz_module_names(archive_dir: Path) -> set[str]:
+    """
+    读 PyInstaller onedir 产物里的 PYZ 模块清单（纯 Python 模块打在 PYZ.pyz 里，
+    并不会以 `.py` 文件散落在 `_internal` —— 只 rglob 会误判为「没打进包」）。
+    读取失败返回空集合（调用方据其他信号判断）。
+    """
+    try:
+        from PyInstaller.archive.readers import CArchiveReader, ZlibArchiveReader
+
+        app = archive_dir / "JFLove"
+        if not app.exists():
+            return set()
+        reader = CArchiveReader(str(app))
+        pyz_bytes = reader.extract("PYZ.pyz")
+        tmp = archive_dir.parent / "_pyz_probe.pyz"
+        tmp.write_bytes(pyz_bytes)
+        try:
+            z = ZlibArchiveReader(str(tmp))
+            return set(z.toc.keys())
+        finally:
+            tmp.unlink(missing_ok=True)
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def assert_keyring_bundled(mode: str) -> None:
+    """
+    构建后硬门禁（v1.11.5 P0-2）：产物里必须真的有 keyring 后端模块。
+
+    两种落点都要认（v1.11.5 独立审查 M7）：PyInstaller 把纯 Python 模块打进
+    `PYZ.pyz` 归档，不散落成 `.py` 文件 —— 只 rglob `keyring/backends/Windows.py`
+    会误报「未随包」。因此：① 先 rglob 源码文件；② 找不到就读 PYZ 模块清单
+    （含 `keyring.backends.Windows` / `win32ctypes` 才算通过）。
+
+    缺失时打包版会静默退回 `.local-dek`（上一版本的全新安装实测如此）。
+    """
+    if mode != "onedir":
+        log(f"[skip] {mode} 产物不做 keyring 门禁（onefile 的模块在 _MEIPASS 里）")
+        return
+    base = _onedir_path() / "_internal"
+    if not base.is_dir():
+        base = _onedir_path()
+    found_keyring = list(base.rglob("keyring/backends/Windows.py"))
+    found_win32ctypes = list(base.rglob("win32ctypes/__init__.py"))
+    pyz_names: set[str] = set()
+    if not found_keyring:
+        pyz_names = _pyz_module_names(base)
+        found_keyring = "keyring.backends.Windows" in pyz_names
+        found_win32ctypes = found_win32ctypes or any(
+            n.startswith("win32ctypes") for n in pyz_names
+        )
+    if not found_keyring:
+        fail(
+            "打包后未找到 keyring 后端（源码文件与 PYZ 清单里均无 "
+            "keyring.backends.Windows；keyring 未随包，Windows 打包版会静默退回 .local-dek）"
+        )
+    if platform.system() == "Windows" and not found_win32ctypes:
+        fail(
+            "打包后未找到 win32ctypes（缺少 pywin32-ctypes，"
+            "Windows 凭据管理器后端不可用）"
+        )
+    log(
+        "keyring 后端已随包：keyring.backends.Windows=%s win32ctypes=%s (pyz_checked=%s)"
+        % (bool(found_keyring), bool(found_win32ctypes), bool(pyz_names))
+    )
+
+
 def run_pyinstaller(clean: bool, mode: str) -> None:
     if clean and BUILD_DIR.exists():
         log(f"清理 {BUILD_DIR}")
@@ -566,6 +633,11 @@ def run_pyinstaller(clean: bool, mode: str) -> None:
         "--collect-submodules", "PySide6",
         "--collect-binaries", "PySide6",
         "--collect-data", "PySide6",
+        # v1.11.4 P0-2：keyring 的后端是运行时动态 import，PyInstaller 静态分析
+        # 看不到（上一版本只打进了 dist-info，Windows 写不进凭据管理器 → .local-dek）。
+        # 子模块 + 数据一起收，并在构建后做产物断言。
+        "--collect-submodules", "keyring",
+        "--collect-data", "keyring",
         # v1.5.0：界面改为 Web UI，必须把前端产物打进包 —— 否则打包后白屏
         # （web_shell.resolve_web_root() 在冻结态从 `<解包目录>/webui` 取首页）
         "--add-data", f"{UI_DIST_DIR}{sep}webui",
@@ -585,6 +657,7 @@ def run_pyinstaller(clean: bool, mode: str) -> None:
     if proc.returncode != 0:
         fail(f"pyinstaller 失败，退出码 {proc.returncode}")
     assert_winpty_bundled(mode)
+    assert_keyring_bundled(mode)
 
 
 # ── 便携 zip ─────────────────────────────────────────────────────

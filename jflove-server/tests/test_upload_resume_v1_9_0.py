@@ -11,6 +11,7 @@ import base64
 import hashlib
 import json
 import os
+import struct
 import time
 
 import aiosqlite
@@ -236,8 +237,38 @@ def test_下载Range响应头(client, env):
     )
     assert resp.status_code == 200, resp.text
     assert resp.headers.get("X-Stream-Offset") == "4"
-    assert resp.headers.get("X-Stream-Total") == "10"
-    assert resp.headers.get("X-File-Version")
+    # v1.11.4：精确文件大小与版本标识移入加密 meta 帧，响应头不再返回
+    assert resp.headers.get("X-Stream-Total") is None
+    assert resp.headers.get("X-File-Version") is None
+    # 带 meta_frame=true 时首帧是加密元数据帧，可解出 file_size / version
+    resp = encrypted_request(
+        client, env["alice"], "GET", "/api/v1/files/download",
+        {
+            "disk_id": env["disk_id"], "path": "alice_notes/range.bin",
+            "range_start": 4, "meta_frame": True,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
+
+    def _plain_frames(session_key: bytes, raw: bytes) -> list[bytes]:
+        """拆帧并用会话密钥解密（[4B len][12B nonce][ciphertext+tag]）。"""
+        out = []
+        i = 0
+        chacha = ChaCha20Poly1305(session_key)
+        while i + 4 <= len(raw):
+            (n,) = struct.unpack(">I", raw[i:i + 4])
+            body = raw[i + 4:i + 4 + n]
+            out.append(chacha.decrypt(body[:12], body[12:], None))
+            i += 4 + n
+        return out
+
+    plain_frames = _plain_frames(env["alice"].session_key, resp.content)
+    meta = json.loads(plain_frames[0].decode())
+    assert meta["type"] == "meta"
+    assert meta["file_size"] == 10 and meta["range_start"] == 4
+    assert meta["version"]
+    assert plain_frames[1] == b"456789"
     # 越界 → 416
     resp = encrypted_request(
         client, env["alice"], "GET", "/api/v1/files/download",

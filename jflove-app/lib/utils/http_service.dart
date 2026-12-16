@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -13,6 +15,25 @@ import 'stream_frame.dart';
 /// HTTP 服务（加密通信层）
 ///
 /// 对标 jflove-desktop/src/utils/http_client.py。
+/// 服务端明文响应白名单（仅 3 条；其余路径成功响应必须是信封）。
+/// v1.11.4：不再按响应形状判断是否解密（防注入「非信封 200」伪造业务数据）。
+const List<String> kPlainResponsePaths = <String>[
+  '/health',
+  '/api/v1/auth/key-exchange',
+  '/api/v1/auth/admin-exists',
+];
+
+/// 请求路径是否属于明文响应白名单
+bool isPlainResponsePath(String path) {
+  final clean = path.split('?').first;
+  return kPlainResponsePaths.any(
+    (p) => clean == p || clean.startsWith('$p/'),
+  );
+}
+
+/// 非白名单响应无法验证时的统一文案
+const String kUnverifiedResponseText = '响应无法验证（未加密或格式异常）';
+
 class HttpService {
   late final Dio _dio;
   final SessionManager _session;
@@ -51,6 +72,13 @@ class HttpService {
     if (data != null) {
       payload.addAll(data);
     }
+    // v1.11.4 重放防护：毫秒时间戳 + 16 字节随机数（Base64）
+    payload.putIfAbsent('_ts', () => DateTime.now().millisecondsSinceEpoch);
+    if (!payload.containsKey('_nonce')) {
+      final rng = Random.secure();
+      final bytes = List<int>.generate(16, (_) => rng.nextInt(256));
+      payload['_nonce'] = base64Encode(bytes);
+    }
     return payload;
   }
 
@@ -71,7 +99,23 @@ class HttpService {
     }
   }
 
-  String _extractErrorDetail(DioException e) {
+  /// v1.11.4 fail-closed：非白名单路径的响应必须是可解开的信封。
+  ///
+  /// 成功响应解不开 / 不是信封 → 抛 `AppException.serverError('响应解密失败')`；
+  /// 不再把非信封 body 当明文业务数据返回（防中间人注入伪造数据）。
+  Map<String, dynamic> _decryptOrThrow(Map<String, dynamic> body, String path) {
+    if (!body.containsKey('nonce') || !body.containsKey('ciphertext')) {
+      if (isPlainResponsePath(path)) return body;
+      throw AppException.serverError('响应解密失败');
+    }
+    final decrypted = _decryptEnvelope(body);
+    if (decrypted == null) {
+      throw AppException.serverError('响应解密失败');
+    }
+    return decrypted;
+  }
+
+  String _extractErrorDetail(DioException e, {String path = ''}) {
     try {
       if (e.response?.data is Map) {
         final data = e.response!.data as Map<String, dynamic>;
@@ -79,7 +123,10 @@ class HttpService {
         if (decrypted != null && decrypted.containsKey('detail')) {
           return decrypted['detail'] as String;
         }
-        if (data.containsKey('detail')) return data['detail'] as String;
+        // v1.11.4 fail-closed：非白名单路径的明文错误不展示（防伪造 detail）
+        if (isPlainResponsePath(path) && data.containsKey('detail')) {
+          return data['detail'] as String;
+        }
       }
     } catch (_) {}
     // 没有拿到服务端 detail 时，不再把 Dio 的英文原文抛给界面。
@@ -141,7 +188,8 @@ class HttpService {
   Future<({String token, String refreshToken, double expiresAt})> _renewToken(
     String refreshToken,
   ) async {
-    final payload = <String, dynamic>{'refresh_token': refreshToken};
+    // v1.11.5 P1-4：续约也属于加密请求，必须带 `_ts`/`_nonce`（此前漏了）
+    final payload = _buildPayload({'refresh_token': refreshToken});
     final plainBytes = utf8.encode(jsonEncode(payload));
     final envelope = CryptoUtils.encryptEnvelope(
       _session.sessionKey!,
@@ -154,7 +202,7 @@ class HttpService {
       options: Options(headers: {'X-Session-ID': _session.sessionId}),
     );
 
-    final body = _decryptEnvelope(resp.data!) ?? resp.data!;
+    final body = _decryptOrThrow(resp.data!, '/api/v1/auth/renew');
     final expiresIn = (body['expires_in'] as num?)?.toDouble() ?? 3600;
     return (
       token: body['token'] as String,
@@ -202,7 +250,7 @@ class HttpService {
     try {
       return await _doEncryptedRequest(method, path, data);
     } on DioException catch (e) {
-      final detail = _extractErrorDetail(e);
+      final detail = _extractErrorDetail(e, path: path);
       if (_isEcdhSessionError(detail) && await _tryResyncEcdh()) {
         return await _doEncryptedRequest(method, path, data);
       }
@@ -257,9 +305,7 @@ class HttpService {
     }
 
     final respData = resp.data as Map<String, dynamic>;
-    final decrypted = _decryptEnvelope(respData);
-    if (decrypted != null) return decrypted;
-    throw AppException.serverError('响应解密失败');
+    return _decryptOrThrow(respData, path);
   }
 
   // ---- 公开接口 ----
@@ -269,6 +315,20 @@ class HttpService {
     Map<String, dynamic> body,
   ) async {
     final resp = await _dio.post('${_session.serverUrl}$path', data: body);
+    return resp.data as Map<String, dynamic>;
+  }
+
+  /// 明文 POST + 自定义头（v1.11.4：密钥刷新需带旧 X-Session-ID）
+  Future<Map<String, dynamic>> plainPostWithHeaders(
+    String path,
+    Map<String, dynamic> body, {
+    Map<String, String>? headers,
+  }) async {
+    final resp = await _dio.post(
+      '${_session.serverUrl}$path',
+      data: body,
+      options: Options(headers: headers),
+    );
     return resp.data as Map<String, dynamic>;
   }
 
@@ -316,6 +376,8 @@ class HttpService {
     Map<String, dynamic> data,
   ) async {
     final payload = _buildPayload(data);
+    // v1.11.4：首帧改为加密 meta 帧（file_size/version），响应头不再给精确大小
+    payload.putIfAbsent('meta_frame', () => true);
     final plainBytes = utf8.encode(jsonEncode(payload));
     final envelope = CryptoUtils.encryptEnvelope(
       _session.sessionKey!,
@@ -362,20 +424,60 @@ class HttpService {
         }
       });
       final rawStream = resp.data.stream as Stream<List<int>>;
-      // 通过 StreamFrameParser 逐帧解密输出
+      // 通过 StreamFrameParser 逐帧解密输出（v1.11.4：首帧可能是加密 meta 帧）
+      final parser = StreamFrameParser(
+        sessionKey: _session.sessionKey!,
+        rawStream: rawStream,
+      );
+      final iterator = StreamIterator<Uint8List>(parser.parse());
+      var hasFirst = await iterator.moveNext();
+      EncryptedDownloadMeta meta = const EncryptedDownloadMeta();
+      if (hasFirst) {
+        try {
+          final obj = jsonDecode(utf8.decode(iterator.current));
+          if (obj is Map && obj['type'] == 'meta') {
+            meta = EncryptedDownloadMeta(
+              fileSize: (obj['file_size'] as num?)?.toInt(),
+              rangeStart: (obj['range_start'] as num?)?.toInt(),
+              version: obj['version'] as String?,
+            );
+            hasFirst = await iterator.moveNext();
+          }
+        } catch (_) {
+          // 首帧不是 meta（旧服务端）⇒ 按普通数据帧处理
+        }
+      }
+      final firstChunk = hasFirst ? iterator.current : null;
+
+      Future<void> drain(StreamController<Uint8List> out) async {
+        try {
+          if (firstChunk != null) out.add(firstChunk);
+          while (await iterator.moveNext()) {
+            out.add(iterator.current);
+          }
+          await out.close();
+        } catch (e, st) {
+          out.addError(e, st);
+          await out.close();
+        }
+      }
+
+      final outController = StreamController<Uint8List>();
+      // 在监听时开始排空，交由调用方直接消费
+      outController.onListen = () {
+        unawaited(drain(outController));
+      };
       return EncryptedDownloadResponse(
-        stream: StreamFrameParser(
-          sessionKey: _session.sessionKey!,
-          rawStream: rawStream,
-        ).parse(),
+        stream: outController.stream,
         headers: headers,
         statusCode: resp.statusCode ?? 200,
+        meta: meta,
       );
     } on AppException {
       rethrow;
     } on DioException catch (e) {
       // Dio 网络层错误（连接超时、DNS 解析失败等）
-      final detail = _extractErrorDetail(e);
+      final detail = _extractErrorDetail(e, path: path);
       if (_isEcdhSessionError(detail) && await _tryResyncEcdh()) {
         return encryptedDownloadStreamWithHeaders(path, data);
       }
@@ -384,16 +486,27 @@ class HttpService {
   }
 }
 
+/// 下载 meta 帧字段（v1.11.4：精确文件大小/版本改放进加密 meta 帧）
+class EncryptedDownloadMeta {
+  final int? fileSize;
+  final int? rangeStart;
+  final String? version;
+
+  const EncryptedDownloadMeta({this.fileSize, this.rangeStart, this.version});
+}
+
 /// 加密下载响应：解密流 + 响应头（v1.9.0 断点续传）
 class EncryptedDownloadResponse {
   final Stream<Uint8List> stream;
   final Map<String, String> headers;
   final int statusCode;
+  final EncryptedDownloadMeta meta;
 
   const EncryptedDownloadResponse({
     required this.stream,
     required this.headers,
     required this.statusCode,
+    this.meta = const EncryptedDownloadMeta(),
   });
 
   /// 读取响应头（大小写不敏感）

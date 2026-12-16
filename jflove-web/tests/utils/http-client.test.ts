@@ -101,7 +101,7 @@ describe('http-client 加密请求', () => {
     expect(parsed.new_name).toBe('b.txt');
   });
 
-  it('GET 请求用真 GET + URL query 携带加密信封（含 token）', async () => {
+  it('GET 请求改走 POST + 加密 body（URL 不再出现 nonce/ciphertext）', async () => {
     const mockResponse = await makeEncryptedResponse(sessionKey, { disks: [] });
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(mockResponse);
 
@@ -109,22 +109,22 @@ describe('http-client 加密请求', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, options] = fetchMock.mock.calls[0];
-    // 必须是真 GET 方法（兼容服务端 GET-only 路由）
-    expect(options.method).toBe('GET');
-    expect(String(url)).toContain('http://test.local:8989/api/v1/files/disks?');
+    // v1.11.4 P2-9：读接口改为 POST + 加密 body + 兼容头（服务端据此路由回 GET）
+    expect(options.method).toBe('POST');
+    expect(options.headers['X-JFLove-Read-Method']).toBe('GET');
+    expect(String(url)).toBe('http://test.local:8989/api/v1/files/disks');
     expect(options.headers['X-Session-ID']).toBe('test-session-id');
 
-    // 加密信封在 URL query 中（nonce/ciphertext），token 在解密后的 JSON 内
-    const queryStr = String(url).split('?')[1];
-    const params = new URLSearchParams(queryStr);
-    const nonce = params.get('nonce')!;
-    const ciphertext = params.get('ciphertext')!;
-    expect(nonce).toBeTruthy();
-    expect(ciphertext).toBeTruthy();
-
-    const decrypted = decryptEnvelope(sessionKey, nonce, ciphertext);
+    // 加密信封在 body 中（nonce/ciphertext），token 在解密后的 JSON 内
+    const bodyObj = JSON.parse(options.body);
+    expect(bodyObj.nonce).toBeTruthy();
+    expect(bodyObj.ciphertext).toBeTruthy();
+    const decrypted = decryptEnvelope(sessionKey, bodyObj.nonce, bodyObj.ciphertext);
     const parsed = JSON.parse(new TextDecoder().decode(decrypted));
     expect(parsed.token).toBe('test-jwt-token');
+    // v1.11.4 P1-4：请求明文带重放防护字段
+    expect(typeof parsed._ts).toBe('number');
+    expect(typeof parsed._nonce).toBe('string');
   });
 
   it('成功响应解密后返回业务数据', async () => {
@@ -184,28 +184,25 @@ describe('http-client 加密请求', () => {
     expect(bodyObj.client_public_key).toBe('dGVzdA==');
   });
 
-  it('GET 超长 path 的 query 信封完整无截断，且 URL 不含明文路径', async () => {
+  it('GET 超长 path 走加密 body 后完整无截断，URL 不含任何 query', async () => {
     const mockResponse = await makeEncryptedResponse(sessionKey, { files: [] });
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(mockResponse);
 
-    // 构造超长相对路径（>4KB，验证 URL 长度边界风险 B1）
+    // 构造超长相对路径（>4KB）；v1.11.4 起放进加密 body，不再受 URL 长度约束
     const longPath = `dir/${'sub/'.repeat(1200)}target.txt`;
     expect(longPath.length).toBeGreaterThan(4000);
 
     await httpClient.get('/api/v1/files/list', { disk_id: 1, path: longPath });
 
     const [url, options] = fetchMock.mock.calls[0];
-    expect(options.method).toBe('GET');
-
-    const queryStr = String(url).split('?')[1];
-    const params = new URLSearchParams(queryStr);
-    // URL 中不含明文路径内容
+    expect(options.method).toBe('POST');
+    expect(String(url)).not.toContain('?');
     expect(String(url)).not.toContain('target.txt');
     expect(String(url)).not.toContain('/sub/');
 
-    // 解密后 path 完整保留（无截断）
+    const bodyObj = JSON.parse(options.body);
     const decrypted = decryptEnvelope(
-      sessionKey, params.get('nonce')!, params.get('ciphertext')!,
+      sessionKey, bodyObj.nonce, bodyObj.ciphertext,
     );
     const parsed = JSON.parse(new TextDecoder().decode(decrypted));
     expect(parsed.path).toBe(longPath);
@@ -248,25 +245,27 @@ describe('http-client 加密请求', () => {
       fileVersion: '1048576:1760000000',
     });
     const [url, options] = fetchMock.mock.calls[0];
-    expect(options.method).toBe('GET');
+    // v1.11.4 P2-9：流式下载同样改 POST + 加密 body（URL 无 query）
+    expect(options.method).toBe('POST');
     expect(options.headers['X-Session-ID']).toBe('test-session-id');
-    // 信封在 query，不在 body
-    expect(options.body).toBeUndefined();
-    const queryStr = String(url).split('?')[1];
-    const params = new URLSearchParams(queryStr);
-    expect(params.get('nonce')).toBeTruthy();
-    expect(params.get('ciphertext')).toBeTruthy();
-    // range_start 属于业务参数：必须在加密信封内，URL 明文里不能出现
+    expect(options.headers['X-JFLove-Read-Method']).toBe('GET');
+    expect(options.body).toBeTruthy();
+    expect(String(url)).not.toContain('?');
     expect(String(url)).not.toContain('524288');
 
     // 解密后参数完整（token + 下载参数 + 续传偏移）
+    const bodyObj = JSON.parse(options.body);
     const decrypted = decryptEnvelope(
-      sessionKey, params.get('nonce')!, params.get('ciphertext')!,
+      sessionKey, bodyObj.nonce, bodyObj.ciphertext,
     );
     const parsed = JSON.parse(new TextDecoder().decode(decrypted));
     expect(parsed.token).toBe('test-jwt-token');
     expect(parsed.path).toBe('a.txt');
     expect(parsed.range_start).toBe(524288);
+    // 新协议请求带重放字段与 meta_frame 声明
+    expect(typeof parsed._ts).toBe('number');
+    expect(typeof parsed._nonce).toBe('string');
+    expect(parsed.meta_frame).toBe(true);
   });
 
   // ── BL-3：响应解密失败不得被误报为「网络错误」 ──
@@ -310,6 +309,41 @@ describe('http-client 加密请求', () => {
     });
   });
 
+  it('v1.11.4 P0-1：非白名单的伪造磁盘明文 200 → 502，不返回伪造数据', async () => {
+    const forged = {
+      disks: [{ id: 99, name: 'REDO-FORGED-DISK', can_write: true }],
+    };
+    const mockResponse = new Response(JSON.stringify(forged), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(mockResponse);
+
+    const err = await httpClient
+      .get('/api/v1/files/disks', {})
+      .then(() => null, (e: unknown) => e as { status: number; detail: string });
+
+    expect(err).not.toBeNull();
+    expect(err!.status).toBe(502);
+    expect(err!.detail).toContain('响应解密失败');
+    expect(err!.detail).not.toContain('REDO-FORGED-DISK');
+  });
+
+  it('v1.11.4：非白名单的明文错误 detail 不被信任', async () => {
+    const mockResponse = new Response(
+      JSON.stringify({ detail: '伪造的权限不足' }),
+      { status: 403, headers: { 'Content-Type': 'application/json' } },
+    );
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(mockResponse);
+
+    const err = await httpClient
+      .post('/api/v1/files/list', { disk_id: 1 })
+      .then(() => null, (e: unknown) => e as { status: number; detail: string });
+
+    expect(err).not.toBeNull();
+    expect(err!.detail).not.toContain('伪造的权限不足');
+  });
+
   it('BL-3 边界：200 + 明文 body（非信封形状）→ 直返成功，不误伤明文白名单路径', async () => {
     const mockResponse = new Response(
       JSON.stringify({ exists: true }),
@@ -323,5 +357,35 @@ describe('http-client 加密请求', () => {
     );
     // 形状不是信封 ⇒ 按明文直返（对齐桌面端 _is_envelope 口径），不得抛 502
     expect(result.exists).toBe(true);
+  });
+});
+
+describe('v1.11.5 刷新会话密钥（proof）', () => {
+  it('refreshSessionKey 带 refresh=true + proof + 旧 X-Session-ID', async () => {
+    const sessionKey = await makeSessionKey();
+    setSessionKey(sessionKey);
+    setSessionId('old-session-id');
+    setToken('test-jwt-token');
+    setServerUrl('http://test.local:8989');
+    const { authService } = await import('../../src/services/auth-service');
+    // 用真实密钥对生成新公钥（keyExchangeResp 的 server_public_key 需为合法 32B base64）
+    const { generateKeyPair } = await import('../../src/utils/crypto');
+    const serverKp = await generateKeyPair();
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({
+        session_id: 'new-session-id',
+        server_public_key: serverKp.publicKeyB64,
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    );
+    await authService.refreshSessionKey();
+    const [, options] = fetchMock.mock.calls[0];
+    expect(options.headers['X-Session-ID']).toBe('old-session-id');
+    const body = JSON.parse(String(options.body));
+    expect(body.refresh).toBe(true);
+    expect(typeof body.proof).toBe('string');
+    expect(body.proof.length).toBeGreaterThan(10);
+    expect(body.proof).not.toContain('=');
+    clearSession();
+    vi.restoreAllMocks();
   });
 });

@@ -38,6 +38,7 @@ class KeyExchangeRequest(BaseModel):
     """密钥交换请求体"""
     client_public_key: str   # 客户端 X25519 公钥（Base64 编码）
     refresh: bool = False    # 是否为密钥刷新（传 true 时须携带旧 X-Session-ID）
+    proof: str = ""          # 密钥刷新时必填：旧会话密钥对 (session_id|client_public_key) 的 HMAC
 
 
 @router.post(
@@ -58,7 +59,7 @@ async def key_exchange(body: KeyExchangeRequest, request: Request):
     try:
         if body.refresh and old_session_id:
             result = await auth_service.refresh_key_exchange(
-                old_session_id, body.client_public_key, client_ip
+                old_session_id, body.client_public_key, client_ip, body.proof
             )
         else:
             result = await auth_service.key_exchange(body.client_public_key, client_ip)
@@ -74,7 +75,9 @@ async def key_exchange(body: KeyExchangeRequest, request: Request):
         "系统首次使用时创建管理员账号。若管理员已存在则返回 400。\n\n"
         "请求体（加密后）字段：\n"
         "- `username`：管理员用户名\n"
-        "- `password`：管理员密码（受强度策略约束，至少 8 位）"
+        "- `password`：管理员密码（受强度策略约束，至少 8 位）\n"
+        "- `bootstrap_token`：一次性引导口令（服务端启动日志 / `jflove-db/init-admin-token.txt`，\n"
+        "  或环境变量 `JFLOVE_INIT_ADMIN_TOKEN`）"
     ),
 )
 async def init_admin(request: Request, db: aiosqlite.Connection = Depends(get_db)):
@@ -82,10 +85,15 @@ async def init_admin(request: Request, db: aiosqlite.Connection = Depends(get_db
     body = await decrypt_request_body(request)
     username = body.get("username", "").strip()
     password = body.get("password", "")
+    bootstrap_token = str(
+        body.get("bootstrap_token") or body.get("init_admin_token") or ""
+    ).strip()
     if not username or not password:
         raise HTTPException(status_code=400, detail="用户名和密码不能为空")
     try:
-        await auth_service.init_admin(db, username, password)
+        await auth_service.init_admin(db, username, password, bootstrap_token)
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     session_id = request.headers.get("X-Session-ID", "")

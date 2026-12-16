@@ -16,3 +16,7 @@ pywinpty==3.1.2; sys_platform == "win32"
 #   Required-by 为空）。缺失时 local_crypto 会降级为**明文写盘**，
 #   等于本地加密特性静默失效（S-7 缺陷）。
 keyring==25.7.0
+# v1.11.4 P0-2：Windows 的 keyring 后端（Windows Credential Manager）由
+# `pywin32-ctypes` 提供；只装 keyring 而不装它 → 打包版写不进凭据管理器，
+# 静默退化到 `.local-dek`（上一版本实测）。必须按平台显式声明。
+pywin32-ctypes>=0.2.2; sys_platform == "win32"

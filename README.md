@@ -24,7 +24,7 @@ docker run -d --name jflove-web -p 8080:80 --restart=always \
   ghcr.io/js1688/jflove-web:<版本号>
 ```
 
-1. 打开 `http://<服务器地址>:8080`，填入服务端地址（如 `http://192.168.1.10:8989`）；系统尚无管理员时会引导**创建管理员账号**
+1. 打开 `http://<服务器地址>:8080`，填入服务端地址（如 `http://192.168.1.10:8989`）；系统尚无管理员时会引导**创建管理员账号**（需填入服务端启动日志或 `jflove-db/init-admin-token.txt` 中的一次性引导口令）
 2. 登录后在「磁盘管理」把 `/storage` 下的某个目录登记为**虚拟磁盘**，再给账号配好读 / 写 / 删权限
 3. 桌面端 / 移动端从 [GitHub Releases](https://github.com/js1688/jflove/releases) 下载安装包（Windows `*-setup.exe`、Linux/Fedora `*.rpm`）与 Android APK，首次启动填同一个服务端地址即可登录
 

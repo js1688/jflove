@@ -23,6 +23,7 @@ import {
 } from './session';
 import { renewAccessToken, shouldRenew } from './token-manager';
 import { ApiError } from '../types/models';
+import { splitDownloadMetaFrame } from './stream-frame';
 import type { KeyExchangeResponse } from '../types/models';
 
 // ── 单飞续约控制 ──
@@ -90,6 +91,41 @@ function isEnvelope(body: unknown): body is { nonce: string; ciphertext: string 
 }
 
 /**
+ * 服务端明文响应白名单（成功响应可以不是信封）。
+ * v1.11.4：不再按响应形状判断是否解密（攻击者可注入「非信封 200」伪造业务数据）。
+ */
+const PLAIN_RESPONSE_PATHS = [
+  '/health',
+  '/api/v1/auth/key-exchange',
+  '/api/v1/auth/admin-exists',
+];
+
+/** 是否属于明文响应白名单（仅 3 条） */
+export function isPlainResponsePath(path: string): boolean {
+  const clean = (path || '').split('?')[0];
+  return PLAIN_RESPONSE_PATHS.some(
+    (p) => clean === p || clean.startsWith(`${p}/`),
+  );
+}
+
+/** 非白名单响应无法验证时的统一文案（不展示服务端/中间人给的原文） */
+export const UNVERIFIED_RESPONSE_TEXT = '响应无法验证（未加密或格式异常）';
+
+/**
+ * 给加密请求明文注入重放防护字段（v1.11.4）：
+ * `_ts`（毫秒时间戳）+ `_nonce`（16 字节随机数 Base64）。
+ */
+function withReplayFields(body: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...body };
+  if (out._ts === undefined) out._ts = Date.now();
+  if (out._nonce === undefined) {
+    const raw = crypto.getRandomValues(new Uint8Array(16));
+    out._nonce = btoa(String.fromCharCode(...raw));
+  }
+  return out;
+}
+
+/**
  * 解密成功响应体（BACKLOG BL-3）。
  *
  * - 形状不是信封：明文白名单路径（`/health`、`key-exchange`、`admin-exists`）→ 原样返回，不误伤；
@@ -102,9 +138,15 @@ function isEnvelope(body: unknown): body is { nonce: string; ciphertext: string 
  * 把"解密失败"误导成"网络问题"（排查方向被带偏）。文案**不含** `nonce` / `ciphertext`
  * 等信封细节（安全宪法 §9.4：错误 detail 不暴露内容与元数据）。
  */
-function decryptResponse<T>(sessionKey: Uint8Array, body: unknown): T {
+function decryptResponse<T>(
+  sessionKey: Uint8Array,
+  body: unknown,
+  path = '',
+): T {
   if (!isEnvelope(body)) {
-    return body as T;
+    // v1.11.4 fail-closed：只有明文白名单允许非信封；其余 200 非信封视为被篡改
+    if (isPlainResponsePath(path)) return body as T;
+    throw new ApiError(502, '响应解密失败（会话密钥不匹配或响应被篡改）');
   }
   let plain: Uint8Array;
   try {
@@ -147,9 +189,8 @@ async function encryptedRequest<T>(
   if (token) {
     body.token = token;
   }
-
   const url = `${baseUrl()}${path}`;
-  const bodyJson = new TextEncoder().encode(JSON.stringify(body));
+  const bodyJson = new TextEncoder().encode(JSON.stringify(withReplayFields(body)));
   const { nonce, ciphertext } = encryptEnvelope(sessionKey, bodyJson);
   const envelope = JSON.stringify({ nonce, ciphertext });
 
@@ -181,12 +222,12 @@ async function encryptedRequest<T>(
       if (response.status === 405) {
         throw new ApiError(405, '服务端不支持该请求方式（405），请确认服务端版本与 Web 端兼容。');
       }
-      const errorBody = await tryDecryptError(response, sessionKey);
+      const errorBody = await tryDecryptError(response, sessionKey, path);
       throw new ApiError(response.status, errorBody?.detail || `HTTP ${response.status}`);
     }
 
     // 解密失败单独判定：形状是信封但解不开 → 合成 502（BL-3），不落入下方「网络错误」
-    return decryptResponse<T>(sessionKey, await response.json());
+    return decryptResponse<T>(sessionKey, await response.json(), path);
   } catch (e) {
     clearTimeout(timeoutId);
     if (e instanceof ApiError) throw e;
@@ -197,7 +238,7 @@ async function encryptedRequest<T>(
   }
 }
 
-// ── 加密 GET（URL query 传信封） ───────────────────
+// ── 加密读请求（POST + 兼容头，不再把信封放进 URL） ──
 
 /**
  * 加密 GET：浏览器禁止 GET/HEAD 携带 body（fetch/XHR 均丢弃），
@@ -209,68 +250,12 @@ async function getQueryEncrypted<T>(
   path: string,
   body: Record<string, unknown> = {},
 ): Promise<T> {
-  // 已登录但加密会话未建立（如页面刷新后免登录恢复）：自动重新密钥交换
-  if ((!getSessionKey() || !getSessionId()) && getToken()) {
-    await resyncSession();
-  }
-
-  // ── 主动续约（认证体系 v2.0）──
-  // 在令牌**即将过期**时就换新，避免「请求失败 → 401 → 重发」打断长任务。
-  // 续约是单飞的：并发请求只会触发一次真实续约。
-  if (shouldRenew()) {
-    await ensureRenewed();
-  }
-
-  const sessionKey = getSessionKey();
-  const sessionId = getSessionId();
-  if (!sessionKey || !sessionId) {
-    throw new ApiError(0, '未建立加密会话，请先进行密钥交换');
-  }
-
-  // 注入 token
-  const token = getToken();
-  if (token) {
-    body.token = token;
-  }
-
-  const url = `${baseUrl()}${path}`;
-  const bodyJson = new TextEncoder().encode(JSON.stringify(body));
-  const { nonce, ciphertext } = encryptEnvelope(sessionKey, bodyJson);
-  const query = new URLSearchParams({ nonce, ciphertext }).toString();
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-
-  try {
-    const response = await fetch(`${url}?${query}`, {
-      method: 'GET',
-      headers: {
-        'X-Session-ID': sessionId,
-      },
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-
-    // 401 自动续约
-    if (response.status === 401) {
-      return handle401AndRetry<T>('GET', path, body, response);
-    }
-
-    if (!response.ok) {
-      const errorBody = await tryDecryptError(response, sessionKey);
-      throw new ApiError(response.status, errorBody?.detail || `HTTP ${response.status}`);
-    }
-
-    // 解密失败单独判定：形状是信封但解不开 → 合成 502（BL-3），不落入下方「网络错误」
-    return decryptResponse<T>(sessionKey, await response.json());
-  } catch (e) {
-    clearTimeout(timeoutId);
-    if (e instanceof ApiError) throw e;
-    if (e instanceof DOMException && e.name === 'AbortError') {
-      throw new ApiError(0, '请求超时');
-    }
-    throw new ApiError(0, humanizeNetworkError(e));
-  }
+  // v1.11.4 P2-9：浏览器 GET 不能带 body，旧实现把加密信封塞进 URL query
+  // （代理日志/浏览器历史可见）。现改为 POST + 加密 body，加兼容头让服务端
+  // 把它路由到原 GET 处理逻辑；旧服务端不认这个头会返回 405，错误提示可见。
+  return encryptedRequest<T>('POST', path, body, {
+    'X-JFLove-Read-Method': 'GET',
+  });
 }
 
 // ── 401 处理 ──
@@ -285,7 +270,7 @@ async function handle401AndRetry<T>(
   // 优先解密错误信封获取真实 detail（后端错误响应均为加密信封）
   const sessionKey = getSessionKey();
   const detail = sessionKey
-    ? (await tryDecryptError(response, sessionKey))?.detail || ''
+    ? (await tryDecryptError(response, sessionKey, path))?.detail || ''
     : await extractErrorDetail(response);
 
   // 检查是否为 ECDH 会话过期类 401 → 静默续约后重发
@@ -340,12 +325,17 @@ async function extractErrorDetail(response: Response): Promise<string> {
 async function tryDecryptError(
   response: Response,
   sessionKey: Uint8Array,
+  path = '',
 ): Promise<{ detail: string } | null> {
   try {
     const json: { nonce?: string; ciphertext?: string } = await response.json();
     if (json.nonce && json.ciphertext) {
       const decrypted = decryptEnvelope(sessionKey, json.nonce, json.ciphertext);
       return JSON.parse(new TextDecoder().decode(decrypted)) as { detail: string };
+    }
+    // v1.11.4 fail-closed：非白名单路径的明文错误不算可信 detail
+    if (!isPlainResponsePath(path)) {
+      return { detail: UNVERIFIED_RESPONSE_TEXT };
     }
     return json as { detail: string };
   } catch {
@@ -374,7 +364,7 @@ export async function ensureRenewed(): Promise<boolean> {
     }
     // 注意：续约接口本身也走加密信封（不能用 encryptedRequest 以避免递归续约）
     const bodyJson = new TextEncoder().encode(
-      JSON.stringify({ refresh_token: refreshToken }),
+      JSON.stringify(withReplayFields({ refresh_token: refreshToken })),
     );
     const { nonce, ciphertext } = encryptEnvelope(sessionKey, bodyJson);
     const resp = await fetch(`${baseUrl()}/api/v1/auth/renew`, {
@@ -388,7 +378,7 @@ export async function ensureRenewed(): Promise<boolean> {
     const raw = await resp.json();
     const data = decryptResponse<{
       token: string; refresh_token: string; expires_in: number;
-    }>(sessionKey, raw);
+    }>(sessionKey, raw, '/api/v1/auth/renew');
     return data;
   });
 }
@@ -439,6 +429,7 @@ async function plainRequest<T>(
   method: string,
   path: string,
   body?: Record<string, unknown>,
+  extraHeaders: Record<string, string> = {},
 ): Promise<T> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -447,7 +438,7 @@ async function plainRequest<T>(
     const url = `${baseUrl()}${path}`;
     const options: RequestInit = {
       method,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...extraHeaders },
       signal: controller.signal,
     };
     if (body && method !== 'GET') {
@@ -549,11 +540,13 @@ async function downloadStream(
   if (token) {
     body.token = token;
   }
+  // v1.11.4：首帧改为加密 meta 帧（file_size / version），响应头不再给精确大小
+  if (body.meta_frame === undefined) body.meta_frame = true;
 
   const url = `${baseUrl()}${path}`;
-  const bodyJson = new TextEncoder().encode(JSON.stringify(body));
+  const bodyJson = new TextEncoder().encode(JSON.stringify(withReplayFields(body)));
   const { nonce, ciphertext } = encryptEnvelope(sessionKey, bodyJson);
-  const query = new URLSearchParams({ nonce, ciphertext }).toString();
+  const envelope = JSON.stringify({ nonce, ciphertext });
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), STREAM_TIMEOUT_MS);
@@ -568,11 +561,14 @@ async function downloadStream(
   }
 
   try {
-    const response = await fetch(`${url}?${query}`, {
-      method: 'GET',
+    const response = await fetch(url, {
+      method: 'POST',
       headers: {
+        'Content-Type': 'application/json',
         'X-Session-ID': sessionId,
+        'X-JFLove-Read-Method': 'GET',
       },
+      body: envelope,
       signal: controller.signal,
     });
     clearTimeout(timeoutId);
@@ -581,7 +577,7 @@ async function downloadStream(
       // 401 会话过期：静默续约后重发（续传偏移仍在加密 body 内，不受影响）
       if (response.status === 401) {
         const errDetail = sessionKey
-          ? (await tryDecryptError(response, sessionKey))?.detail || ''
+          ? (await tryDecryptError(response, sessionKey, path))?.detail || ''
           : await extractErrorDetail(response);
         if (ECDH_401_PATTERNS.some(p => errDetail.includes(p))) {
           await resyncSession();
@@ -590,7 +586,7 @@ async function downloadStream(
       }
       // 4xx（含 416 偏移越界）的 detail 也在加密信封里，解出来给用户看
       const errDetail = sessionKey
-        ? (await tryDecryptError(response, sessionKey))?.detail || ''
+        ? (await tryDecryptError(response, sessionKey, path))?.detail || ''
         : await extractErrorDetail(response);
       throw new ApiError(
         response.status,
@@ -602,8 +598,20 @@ async function downloadStream(
       throw new ApiError(0, '响应体为空');
     }
 
-    // 返回加密流 + 续传响应头，由调用方（stream-frame）逐帧解密并决定从何处续写
-    return { stream: response.body, headers: parseDownloadHeaders(response.headers) };
+    // v1.11.4：消费首帧加密 meta（file_size / version），把剩余流交调用方逐帧解密。
+    // 旧服务端首帧不是 meta ⇒ split 原样返回流、meta 为 null，继续用响应头。
+    const headers = parseDownloadHeaders(response.headers);
+    let stream: ReadableStream<Uint8Array> = response.body;
+    const { meta, stream: splitStream } = await splitDownloadMetaFrame(
+      stream, sessionKey,
+    );
+    if (meta) {
+      if (typeof meta.file_size === 'number') headers.streamTotal = meta.file_size;
+      if (typeof meta.range_start === 'number') headers.streamOffset = meta.range_start;
+      if (typeof meta.version === 'string') headers.fileVersion = meta.version;
+    }
+    stream = splitStream;
+    return { stream, headers };
   } catch (e) {
     clearTimeout(timeoutId);
     if (e instanceof ApiError) throw e;
@@ -652,9 +660,12 @@ export const httpClient = {
 
   // ── 明文请求（白名单接口） ──
 
-  /** 明文 POST（key-exchange） */
-  postPlain: <T>(path: string, body: Record<string, unknown>) =>
-    plainRequest<T>('POST', path, body),
+  /** 明文 POST（key-exchange）；可带附加头（刷新会话需旧 X-Session-ID） */
+  postPlain: <T>(
+    path: string,
+    body: Record<string, unknown>,
+    headers?: Record<string, string>,
+  ) => plainRequest<T>('POST', path, body, headers),
 
   /** 明文 GET（admin-exists / health） */
   getPlain: <T>(path: string) =>

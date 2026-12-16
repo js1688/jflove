@@ -1007,6 +1007,8 @@ def download_range(
             "disk_id": disk_id,
             "path": rel_path,
             "range_start": offset,
+            # v1.11.4：文件总大小改由加密 meta 帧下发（响应头不再给精确大小）
+            "meta_frame": True,
         })
     except ApiError as exc:
         if int(getattr(exc, "status_code", 0) or 0) == 416:
@@ -1017,6 +1019,24 @@ def download_range(
     try:
         server_offset = _header_int(resp, "X-Stream-Offset", -1)
         total = _header_int(resp, "X-Stream-Total", -1)
+        # 读取首帧：新服务端的加密 meta 帧；旧服务端首帧即数据帧（保留待用）
+        first_plain = None
+        try:
+            first_plain = parse_stream_frame(resp.raw, session_manager.session_key)
+        except ValueError:
+            raise
+        pending_first = None
+        if first_plain is not None:
+            meta_obj = None
+            try:
+                meta_obj = json.loads(first_plain.decode("utf-8"))
+            except Exception:  # noqa: BLE001
+                meta_obj = None
+            if isinstance(meta_obj, dict) and meta_obj.get("type") == "meta":
+                server_offset = int(meta_obj.get("range_start", server_offset))
+                total = int(meta_obj.get("file_size", total))
+            else:
+                pending_first = first_plain
         if server_offset >= 0 and server_offset != offset:
             raise ValueError(
                 f"服务端未按请求偏移返回（要求 {offset}，实际 {server_offset}）"
@@ -1031,6 +1051,8 @@ def download_range(
 
         out = bytearray()
         raw = resp.raw
+        if pending_first:
+            out.extend(pending_first[: want - len(out)])
         while len(out) < want:
             plaintext = parse_stream_frame(raw, session_manager.session_key)
             if plaintext is None:

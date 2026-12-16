@@ -89,22 +89,60 @@ class TestParseResponseEnvelope:
     def test_200加明文body_直返成功(self) -> None:
         """明文白名单接口（admin-exists / health）照旧直返"""
         payload = {"exists": True, "message": "ok"}
-        assert self.client._parse_response(_resp(200, payload)) == payload
+        assert self.client._parse_response(
+            _resp(200, payload), "/api/v1/auth/admin-exists"
+        ) == payload
 
-    def test_200加半截信封_按明文处理(self) -> None:
-        """只有 nonce 的"半截信封"不是信封形状 → 按明文直返"""
+    def test_200加半截信封_非白名单必须拒绝(self) -> None:
+        """非白名单路径即使形状像半截信封，也不能当明文直返（v1.11.4 fail-closed）"""
         payload = {"nonce": "only-nonce", "data": 1}
-        assert self.client._parse_response(_resp(200, payload)) == payload
+        with pytest.raises(ApiError) as exc_info:
+            self.client._parse_response(_resp(200, payload), "/api/v1/files")
+        assert exc_info.value.status_code == 502
 
     def test_200加可解开的信封_返回解密结果(self) -> None:
         """正常路径：真信封能解开 → 返回解密后的 dict"""
         decrypted = {"files": [{"name": "a.txt"}], "total": 1}
         with patch.object(self.client, "_decrypt_envelope_or_none", return_value=decrypted):
-            assert self.client._parse_response(_resp(200, dict(_BAD_ENVELOPE))) == decrypted
+            assert self.client._parse_response(
+                _resp(200, dict(_BAD_ENVELOPE)), "/api/v1/files"
+            ) == decrypted
 
-    def test_200加非dict明文_直返(self) -> None:
-        """非 dict 的明文响应也直返（不误判为信封）"""
-        assert self.client._parse_response(_resp(200, [1, 2])) == [1, 2]
+    def test_200加非dict明文_非白名单必须拒绝(self) -> None:
+        """非白名单路径的 200 明文（含非 dict）一律拒绝（v1.11.4 fail-closed）"""
+        with pytest.raises(ApiError) as exc_info:
+            self.client._parse_response(_resp(200, [1, 2]), "/api/v1/files")
+        assert exc_info.value.status_code == 502
+
+    def test_注入伪造磁盘响应_非信封200必须拒绝(self) -> None:
+        """重做验证的 REDO-FORGED-DISK 场景：非信封 200 伪造磁盘必须 502，不返回数据"""
+        forged = {
+            "disks": [{
+                "id": 99, "name": "REDO-FORGED-DISK", "can_write": True,
+            }],
+        }
+        with pytest.raises(ApiError) as exc_info:
+            self.client._parse_response(_resp(200, forged), "/api/v1/files/disks")
+        assert exc_info.value.status_code == 502
+        assert "REDO-FORGED-DISK" not in str(exc_info.value)
+
+
+class TestPlainResponsePath:
+    """v1.11.4：明文白名单仅 3 条路径、按请求路径判断（不按响应形状）"""
+
+    def test_三路径为明文(self) -> None:
+        from src.utils.http_client import is_plain_response_path
+
+        assert is_plain_response_path("/health") is True
+        assert is_plain_response_path("/api/v1/auth/key-exchange") is True
+        assert is_plain_response_path("/api/v1/auth/admin-exists") is True
+
+    def test_其他路径仍须信封(self) -> None:
+        from src.utils.http_client import is_plain_response_path
+
+        assert is_plain_response_path("/api/v1/files/disks") is False
+        assert is_plain_response_path("/api/v1/files") is False
+        assert is_plain_response_path("") is False
 
 
 class TestExtractErrorDetail:
@@ -115,20 +153,34 @@ class TestExtractErrorDetail:
 
     def test_错误响应是解不开的信封_给明确文案(self) -> None:
         """不得把 `{"nonce":…,"ciphertext":…}` 外壳文本当成给用户看的 detail"""
-        detail = self.client._extract_error_detail(_resp(401, dict(_BAD_ENVELOPE)))
+        detail = self.client._extract_error_detail(
+            _resp(401, dict(_BAD_ENVELOPE)), "/api/v1/files"
+        )
         assert "解密失败" in detail, f"期望明确文案，实际 {detail!r}"
         assert "nonce" not in detail and "ciphertext" not in detail
 
     def test_错误响应是明文dict_取detail(self) -> None:
-        detail = self.client._extract_error_detail(_resp(403, {"detail": "权限不足"}))
+        detail = self.client._extract_error_detail(
+            _resp(403, {"detail": "权限不足"}), "/api/v1/auth/admin-exists"
+        )
         assert detail == "权限不足"
+
+    def test_非白名单明文错误_不展示伪造detail(self) -> None:
+        """v1.11.4：非白名单路径的明文错误（非信封）只给通用文案"""
+        detail = self.client._extract_error_detail(
+            _resp(403, {"detail": "伪造的权限不足"}), "/api/v1/files"
+        )
+        assert "伪造的" not in detail
+        assert detail == "响应无法验证（未加密或格式异常）"
 
     def test_错误响应不是JSON_退回text(self) -> None:
         resp = MagicMock()
         resp.status_code = 500
         resp.json.side_effect = ValueError("not json")
         resp.text = "Internal Server Error"
-        assert self.client._extract_error_detail(resp) == "Internal Server Error"
+        assert self.client._extract_error_detail(
+            resp, "/api/v1/auth/admin-exists"
+        ) == "Internal Server Error"
 
     def test_错误响应是可解开信封_取内部detail(self) -> None:
         with patch.object(
@@ -209,10 +261,10 @@ class TestStreamErrorEnvelope:
         assert "解密失败" in exc_info.value.detail
         assert "nonce" not in exc_info.value.detail
 
-    def test_流错误是明文dict_取detail(self) -> None:
+    def test_流错误是明文dict_非白名单不展示detail(self) -> None:
         with pytest.raises(ApiError) as exc_info:
             self.client._handle_stream_error(_resp(404, {"detail": "文件不存在"}))
-        assert exc_info.value.detail == "文件不存在"
+        assert "文件不存在" not in exc_info.value.detail
 
 
 class TestGetPathIntegration:
@@ -241,10 +293,13 @@ class TestGetPathIntegration:
                 self.client.get("/api/v1/files", {})
         assert exc_info.value.status_code == 502
 
-    def test_get_遇到明文响应_直返(self) -> None:
+    def test_get_遇到非白名单明文响应_必须拒绝(self) -> None:
+        """v1.11.4 P0-1：非信封 200 伪造响应必须抛 502，不得当业务数据"""
         payload = {"files": [{"name": "a.txt"}], "total": 1}
         with patch("src.utils.http_client.requests.get", return_value=_resp(200, payload)):
-            assert self.client.get("/api/v1/files", {}) == payload
+            with pytest.raises(ApiError) as exc_info:
+                self.client.get("/api/v1/files", {})
+        assert exc_info.value.status_code == 502
 
     def test_get_遇到解不开的信封_不会静默返回空列表(self) -> None:
         """

@@ -260,6 +260,16 @@ def main() -> int:
                 "启动自愈：恢复 %d 个文件，%d 个需人工处理",
                 _heal["recovered"], _heal["unrecoverable"],
             )
+        # v1.11.4：升级用户可能遗留 storage/.local-dek（旧版 keyring 打包缺失时写入）。
+        # keyring 现在可用 → 把同一把 DEK 迁入密钥库并删除旧文件（失败保留，不丢密钥）。
+        _dek_mig = local_crypto.migrate_local_dek_to_keyring()
+        if _dek_mig.get("migrated"):
+            logger.info("本地密钥已迁移到操作系统密钥库")
+        elif _dek_mig.get("reason") not in ("no-local-file",):
+            logger.warning(
+                "本地密钥文件未能迁移到密钥库（%s），仍保留 %s",
+                _dek_mig.get("reason"), ".local-dek",
+            )
         _migration = local_crypto.migrate_storage_files(LOCAL_STORAGE_DIR)
         logger.info(
             "本地存储加密迁移：%d 个文件已加密，%d 个已加密，%d 个失败",

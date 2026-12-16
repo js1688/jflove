@@ -21,19 +21,22 @@ import pytest
 from src.utils.http_client import (
     HttpClient, ApiError, _is_ecdh_session_error,
 )
+from src.utils.crypto import encrypt
+from src.utils.session import session_manager
 
 
 def _build_encrypted_envelope_response(status: int, detail: str = "") -> MagicMock:
     """
-    构造一个 mock 的 requests.Response，行为：
-      - status_code = status
-      - 含 X-Encrypted-Stream 等无关；
-      - .json() 返回普通 dict（非加密信封）以便 _extract_error_detail 走"明文 detail"分支。
+    构造一个 mock 的 requests.Response。
+
+    v1.11.4 起非白名单路径的错误 detail 必须放在合法信封里才被信任，
+    因此这里用当前会话密钥真实加密 `{"detail": detail}`。
     """
+    session_manager.session_key = b"k" * 32
     resp = MagicMock()
     resp.status_code = status
-    resp.json.return_value = {"detail": detail}
-    resp.text = json.dumps({"detail": detail})
+    resp.json.return_value = encrypt(session_manager.session_key, {"detail": detail})
+    resp.text = json.dumps(resp.json.return_value)
     return resp
 
 

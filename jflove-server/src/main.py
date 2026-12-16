@@ -29,6 +29,7 @@ from src.services import (
     upload_cleanup_service,
     temp_root_service,
 )
+from src.config.settings import DOCS_ENABLED
 from src.utils.crypto import encrypt
 from src.utils.logger import get_logger
 
@@ -40,6 +41,11 @@ _PLAIN_PATHS = (
 )
 
 logger = get_logger(__name__)
+
+
+def _is_plain_path(path: str) -> bool:
+    """明文白名单判定（精确匹配或 `/` 边界，避免 `/healthxxx` 这类前缀误命中）。"""
+    return any(path == p or path.startswith(p + "/") for p in _PLAIN_PATHS)
 
 
 async def _upload_cleanup_loop() -> None:
@@ -79,6 +85,22 @@ async def _upload_cleanup_loop() -> None:
 async def lifespan(app: FastAPI):
     await init_db()
     logger.info("数据库初始化完成")
+    # v1.11.4：首次初始化管理员需要一次性引导口令（见 auth_service.get_init_admin_token）
+    try:
+        async with _repair_db_factory() as db:
+            if not await auth_service.check_admin_exists(db):
+                token = auth_service.get_init_admin_token()
+                # v1.11.5：按**实际**口令文件路径提示（容器部署挂在 /data，不是仓库 jflove-db/），
+                # 口令本身仍不写日志（避免日志泄漏接管凭据）
+                token_path = auth_service._init_admin_token_path()
+                logger.warning(
+                    "系统尚未初始化管理员：首次初始化需提供一次性引导口令"
+                    "（口令文件：%s，或设置 JFLOVE_INIT_ADMIN_TOKEN）",
+                    token_path,
+                )
+                _ = token
+    except Exception:  # noqa: BLE001 - 引导口令获取失败不应阻断启动
+        logger.warning("检查管理员初始化状态失败（不影响启动）")
     # v1.9.0：先迁移旧临时目录，再恢复未完成上传会话，最后按配置初始化限流
     async with _repair_db_factory() as db:
         await temp_root_service.migrate_legacy_temp_dirs(db)
@@ -126,8 +148,13 @@ async def _repair_db_factory():
 
 app = FastAPI(
     title="JFLove Server",
-    version="1.11.4",
+    version="1.11.5",
     lifespan=lifespan,
+    # v1.11.4：OpenAPI 文档默认关闭（/docs、/redoc、/openapi.json 均 404）；
+    # 需要时设置环境变量 JFLOVE_DOCS_ENABLED=1 显式开启。
+    docs_url="/docs" if DOCS_ENABLED else None,
+    redoc_url="/redoc" if DOCS_ENABLED else None,
+    openapi_url="/openapi.json" if DOCS_ENABLED else None,
 )
 
 # CORS 中间件：允许浏览器端 Web 应用跨域请求
@@ -140,6 +167,28 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+#: 读接口 POST 兼容头（v1.11.4 P2-9）：Web 端读请求改 POST + 加密 body，
+#: 服务端按该头把方法改回 GET 再交给原有路由（旧客户端 GET + URL query 仍可用）。
+_READ_METHOD_HEADER = "X-JFLove-Read-Method"
+
+
+@app.middleware("http")
+async def _post_read_compat(request: Request, call_next):
+    """
+    让「POST + 加密 body」的读请求命中原有 GET 路由。
+
+    v1.11.4 P2-9：Web 端不再把加密信封放进 URL query（浏览器历史/代理日志可见），
+    改为 POST body 携带；此中间件把该 POST 的 method 重写为 GET 后交给路由。
+    仅接受值为 `GET` 的头，其他值不改变方法。
+    """
+    if (
+        request.method == "POST"
+        and request.headers.get(_READ_METHOD_HEADER, "").upper() == "GET"
+    ):
+        request.scope["method"] = "GET"
+    return await call_next(request)
 
 app.include_router(auth_controller.router)
 app.include_router(user_controller.router)
@@ -172,7 +221,7 @@ def _maybe_encrypt_error(request: Request, status_code: int, detail: str) -> JSO
     :returns: 加密后的 JSONResponse；明文白名单路径时返回原 detail
     """
     path = request.url.path
-    if any(path.startswith(p) for p in _PLAIN_PATHS):
+    if _is_plain_path(path):
         return JSONResponse(status_code=status_code, content={"detail": detail})
 
     session_id = request.headers.get("X-Session-ID")
@@ -225,7 +274,7 @@ async def encrypted_validation_exception_handler(
     detail = "请求参数校验失败"
     # 加密通道下把详细错误数组也带上，仅明文路径回退到 detail 字符串
     path = request.url.path
-    if any(path.startswith(p) for p in _PLAIN_PATHS):
+    if _is_plain_path(path):
         return JSONResponse(status_code=422, content={"detail": errors})
     session_id = request.headers.get("X-Session-ID")
     if session_id:

@@ -151,6 +151,9 @@ def test_run_pyinstaller_passes_winpty_add_data(tmp_path, monkeypatch):
 
     monkeypatch.setattr(build.subprocess, "run", _fake_run)
     monkeypatch.setattr(build, "assert_winpty_bundled", gate_calls.append)
+    # v1.11.4 新增 keyring 产物门禁（真产物校验），本测试只验证 winpty 门禁被调用
+    keyring_gates: list[str] = []
+    monkeypatch.setattr(build, "assert_keyring_bundled", keyring_gates.append)
     build.run_pyinstaller(clean=False, mode="onedir")
 
     cmd = " ".join(captured["cmd"])
@@ -159,6 +162,7 @@ def test_run_pyinstaller_passes_winpty_add_data(tmp_path, monkeypatch):
     assert "winpty" in cmd
     # 门禁不能被"顺手删掉"：删了实现这行会红
     assert gate_calls == ["onedir"]
+    assert keyring_gates == ["onedir"]
 
 
 def test_assert_winpty_bundled_follows_renamed_output(tmp_path, monkeypatch):
