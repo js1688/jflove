@@ -1,0 +1,57 @@
+{
+ "time": "2026-12-15 03:50",
+ "tls_trusted_ca": {
+  "method": "mitmdump reverse TLS (CA installed as trusted: Linux REQUESTS_CA_BUNDLE, Web Edge NSS DB, Windows Root + REQUESTS_CA_BUNDLE, Android system cacerts)",
+  "linux_desktop": "login OK (文件管理); capture plaintext password/JWT hits 0",
+  "web": "login OK; capture plaintext hits 0",
+  "windows": "login OK via https://jfwin.test:18443 (SNI hostname + hosts entry; IP-literal SNI mismatch was the initial reason)",
+  "android": "login OK via https://jfwin.test:18443 (system CA + /system/etc/hosts); Dart requests captured, plaintext hits 0",
+  "capture_file": "captures/tls_capture_all_ends.jsonl"
+ },
+ "ui_upload_download": {
+  "web": {
+   "upload_sha256": "9b1c4a07488c519b58ea26bcdf52b0dc22b162d06517e9a4e6c462301ba9574e",
+   "download_sha256": "9b1c4a07488c519b58ea26bcdf52b0dc22b162d06517e9a4e6c462301ba9574e",
+   "match": true
+  },
+  "linux_desktop": {
+   "upload_sha256": "a6c215f8fb2cf7571ce35ab9eee0c73948a03de019cefd0b1dbbf9582fa4d85e",
+   "download_sha256": "a6c215f8fb2cf7571ce35ab9eee0c73948a03de019cefd0b1dbbf9582fa4d85e",
+   "match": true
+  },
+  "android": {
+   "upload_sha256": "78687266967d9416b84aab56af6322a5408d46e95ed7f03988bd217236b387b4",
+   "download_sha256": "9b4e5995af9cf0af158d6d26947bd0511b55c0b28ac00c8039cf7254f0bd1b94",
+   "download_file": "redo-upload.bin (30B) sha matched server/host; upload probe file matched /sdcard/Download"
+  },
+  "windows": {
+   "upload_sha256": "9b4e5995af9cf0af158d6d26947bd0511b55c0b28ac00c8039cf7254f0bd1b94",
+   "download_sha256": "9b4e5995af9cf0af158d6d26947bd0511b55c0b28ac00c8039cf7254f0bd1b94",
+   "match": true
+  }
+ },
+ "init_admin": {
+  "empty_db": "admin_exists=false -> init-admin 200 without bootstrap -> admin_exists=true -> login as attackeradmin 200 (totp_setup_required)",
+  "result_file": "results/init_admin_attack_result.json"
+ },
+ "scratch_plaintext": {
+  "file": "disk/linux_scratch_pane.txt",
+  "content_head": "SCRATCH-PLAINTEXT-PROBE-9f3a"
+ },
+ "part_plaintext": {
+  "file": "results/part_plaintext_probe.log",
+  "observed": "PART_FOUND size=4718592 head=JFLove-PART-PLAINTEXT-PROBE-0123456789AB",
+  "final_sha_match": true
+ },
+ "active_mitm_files": {
+  "download_stream": {
+   "plaintext_len": 30,
+   "sha256": "9b4e5995af9cf0af158d6d26947bd0511b55c0b28ac00c8039cf7254f0bd1b94",
+   "capture": "captures/capture_active_18250_desktop_file.jsonl"
+  },
+  "upload_chunk": {
+   "chunk_plaintext_head": "ACTIVE-MITM-UPLOAD-PROBE-1797277695",
+   "sha256": "2eeb2ddb58199024ceef87b1f835de7772b3117737e26d29c9130326533b3c9d"
+  }
+ }
+}

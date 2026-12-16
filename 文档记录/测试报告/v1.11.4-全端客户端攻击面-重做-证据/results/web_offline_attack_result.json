@@ -1,0 +1,32 @@
+{
+ "dek_b64": "RfZwjAQBu0hS3XaRq5JkL+5SOngxl8uUjf95S0DpfYY=",
+ "key_offset": 1042,
+ "items": {
+  "/tmp/jfattack2/web_profile_stolen/Default/Local Storage/leveldb/000003.log@tn1VheU5": [
+   "http://127.0.0.1:18200"
+  ],
+  "/tmp/jfattack2/web_profile_stolen/Default/Local Storage/leveldb/000003.log@od4KDyCO": "http://127.0.0.1:18200",
+  "/tmp/jfattack2/web_profile_stolen/Default/Local Storage/leveldb/000003.log@HjKmEfYw": "i915q-CSRODIatlrEJJwtvTT1iiNbjcO_vNf48IrvW44pzaKAAbdFaMsMh7S3a_H",
+  "/tmp/jfattack2/web_profile_stolen/Default/Local Storage/leveldb/000003.log@d8EGzgKo": "user",
+  "/tmp/jfattack2/web_profile_stolen/Default/Local Storage/leveldb/000003.log@dze+uDfm": "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIzIiwidXNlcm5hbWUiOiJ2bXRlc3QiLCJyb2xlIjoidXNlciIsInZlciI6MCwiaWF0IjoxNzk3MjczMjk4LCJleHAiOjE3OTcyNzY4OTh9.bSztzIISS7_akfJEPo9RuA2x1LiHg1zU5XUEeHqOy8q11Zig23YfjxNuAOx2g8Lk0jOUVyvyRxvHTYImODxzAg",
+  "/tmp/jfattack2/web_profile_stolen/Default/Local Storage/leveldb/000003.log@rNHrsIT0": "1797276898.256",
+  "/tmp/jfattack2/web_profile_stolen/Default/Local Storage/leveldb/000003.log@KRbAIpgO": "3",
+  "/tmp/jfattack2/web_profile_stolen/Default/Local Storage/leveldb/000003.log@vhsKyGXp": "vmtest"
+ },
+ "api_status": 200,
+ "api_data": {
+  "disks": [
+   {
+    "id": 2,
+    "name": "clean",
+    "can_write": true,
+    "can_delete": true,
+    "total_size": 1021788028928,
+    "used_size": 269831770112,
+    "free_size": 749427486720,
+    "disk_type": "btrfs"
+   }
+  ]
+ },
+ "stolen_token": "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIzIiwidXNlcm5hbWUiOiJ2bXRlc3QiLCJyb2xlIjoidXNlciIsInZlciI6MCwiaWF0IjoxNzk3MjczMjk4LCJleHAiOjE3OTcyNzY4OTh9.bSztzIISS7_akfJEPo9RuA2x1LiHg1zU5XUEeHqOy8q11Zig23YfjxNuAOx2g8Lk0jOUVyvyRxvHTYImODxzAg"
+}

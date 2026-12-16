@@ -1,0 +1,69 @@
+[2026-12-16 15:54:54] [INFO] [src.utils.input_method] Qt 平台：使用 xcb（未检测到可用的 Wayland 输入法前端）
+[2026-12-16 15:54:54] [WARNING] [src.utils.input_method] 输入法配置：当前平台='xcb' 下 QT_IM_MODULE='' 不可用；PySide6 仅自带 IM 插件 ['compose', 'ibus', 'qtvirtualkeyboardplugin']（系统 fcitx5 Qt 插件因 Qt 私有 API 不匹配无法加载）。建议：1) 使用 Wayland 会话并保持 fcitx5 运行；2) 或安装 ibus 并使用中文输入法
+[2026-12-16 15:54:55] [INFO] [src.utils.single_instance] 单实例：本进程是首实例（server=jflove-JFLove-JFLove，pid=256436）
+[2026-12-16 15:54:55] [INFO] [src.services.auth_service] 已从旧 QSettings 迁移会话数据到 /tmp/jf-rpm-116-x11/JFLove/storage/session.json
+[2026-12-16 15:54:55] [INFO] [__main__] 本地存储加密迁移：0 个文件已加密，1 个已加密，0 个失败
+Added {--remote-allow-origins=*} to command-line arguments to avoid web socket connection errors during remote debugging.
+Sandboxing disabled by user.
+
+DevTools listening on ws://127.0.0.1:9236/devtools/browser/0af12c0f-950c-4a7b-8b67-57c47396784d
+[2026-12-16 15:54:55] [INFO] [src.ui.web_shell] 宿主默认动作处置完成：10/13 项（白名单按名解析）
+[2026-12-16 15:54:55] [INFO] [src.ui.media_overlay] 媒体浮层模式：child（QWebEngineView 原生子控件，坐标相对父控件）
+qt.multimedia.ffmpeg: Using Qt multimedia with FFmpeg version 7.1.3 LGPL version 2.1 or later
+[2026-12-16 15:54:55] [INFO] [src.bridge.sync] 同步引擎已就绪
+[2026-12-16 15:54:55] [INFO] [src.bridge.transfer] 传输管理器已就绪
+[2026-12-16 15:54:55] [INFO] [src.components.terminal_host] 终端通道已启动：127.0.0.1:33125
+[2026-12-16 15:54:56] [INFO] [src.ui.tray] 系统托盘已就绪
+[2026-12-16 15:54:56] [INFO] [__main__] JFLove 桌面应用已启动（v1.11.6，Web UI）
+Remote debugging server started successfully. Try pointing a Chromium-based browser to http://127.0.0.1:9236
+[2026-12-16 15:54:58] [DEBUG] [src.bridge.bridge] 桥请求 transfer.list 参数键=[]
+[2026-12-16 15:54:58] [DEBUG] [src.bridge.bridge] 桥请求 meta.server_history 参数键=[]
+[2026-12-16 15:54:59] [DEBUG] [src.bridge.bridge] 桥请求 auth.restore_session 参数键=[]
+[2026-12-16 15:55:00] [DEBUG] [src.bridge.bridge] 桥请求 auth.keepalive 参数键=[]
+[2026-12-16 15:55:00] [DEBUG] [src.bridge.bridge] 桥请求 editor.reportDirty 参数键=['count']
+[2026-12-16 15:55:34] [DEBUG] [src.bridge.bridge] 桥请求 auth.key_exchange 参数键=['server_url']
+[2026-12-16 15:55:34] [INFO] [src.services.auth_service] 密钥交换完成，session_id=edb4fed9-b9a4-4fd5-b3f6-444343166c10
+[2026-12-16 15:55:35] [DEBUG] [src.bridge.bridge] 桥请求 meta.server_history_record 参数键=['url']
+[2026-12-16 15:55:35] [DEBUG] [src.bridge.bridge] 桥请求 auth.admin_exists 参数键=[]
+[2026-12-16 15:55:36] [DEBUG] [src.bridge.bridge] 桥请求 meta.server_history 参数键=[]
+[2026-12-16 15:56:00] [DEBUG] [src.bridge.bridge] 桥请求 auth.keepalive 参数键=[]
+[2026-12-16 15:56:47] [DEBUG] [src.bridge.bridge] 桥请求 auth.login 参数键=['password', 'username']
+[2026-12-16 15:56:48] [INFO] [src.services.auth_service] 用户登录成功: vmtest (role=user)
+[2026-12-16 15:56:48] [INFO] [src.services.auth_service] 服务端已有 DEK；本版本不自动接管（避免不可逆换钥），本地继续使用当前密钥
+[2026-12-16 15:56:49] [DEBUG] [src.bridge.bridge] 桥请求 media.close 参数键=[]
+[2026-12-16 15:56:51] [DEBUG] [src.bridge.bridge] 桥请求 media.close 参数键=[]
+[2026-12-16 15:56:51] [DEBUG] [src.bridge.bridge] 桥请求 api.request 参数键=['body', 'method', 'path', 'plain']
+[2026-12-16 15:56:51] [DEBUG] [src.bridge.api_gateway] 桥转发 HTTP GET /api/v1/files/disks（明文=False）
+[2026-12-16 15:57:00] [DEBUG] [src.bridge.bridge] 桥请求 auth.keepalive 参数键=[]
+[2026-12-16 15:57:34] [DEBUG] [src.bridge.bridge] 桥请求 media.close 参数键=[]
+[2026-12-16 15:57:34] [DEBUG] [src.bridge.bridge] 桥请求 api.request 参数键=['body', 'method', 'path', 'plain']
+[2026-12-16 15:57:34] [DEBUG] [src.bridge.api_gateway] 桥转发 HTTP GET /api/v1/files/list（明文=False）
+[2026-12-16 15:58:00] [DEBUG] [src.bridge.bridge] 桥请求 auth.keepalive 参数键=[]
+[2026-12-16 15:58:06] [DEBUG] [src.bridge.bridge] 桥请求 dialogs.open_files 参数键=[]
+[2026-12-16 15:59:03] [DEBUG] [src.bridge.bridge] 桥请求 auth.keepalive 参数键=[]
+[2026-12-16 15:59:04] [DEBUG] [src.bridge.bridge] 桥请求 transfer.upload 参数键=['disk_id', 'local_path', 'rel_dir']
+[2026-12-16 15:59:04] [INFO] [src.utils.transfer_manager] 传输任务已提交 79d6b334 [upload] probe-upload.txt
+[2026-12-16 15:59:04] [INFO] [src.services.file_service] 开始上传文件: probe-upload.txt，大小=35，分片=1（512 KB/片）
+[2026-12-16 15:59:04] [INFO] [src.services.file_service] 从第 0 片开始上传：probe-upload.txt
+[2026-12-16 15:59:04] [INFO] [src.services.file_service] 服务端合并完成：probe-upload.txt
+[2026-12-16 15:59:04] [DEBUG] [src.bridge.bridge] 桥请求 api.request 参数键=['body', 'method', 'path', 'plain']
+[2026-12-16 15:59:04] [DEBUG] [src.bridge.api_gateway] 桥转发 HTTP GET /api/v1/files/list（明文=False）
+[2026-12-16 16:00:00] [DEBUG] [src.bridge.bridge] 桥请求 auth.keepalive 参数键=[]
+[2026-12-16 16:00:08] [DEBUG] [src.bridge.bridge] 桥请求 dialogs.save_file 参数键=['default_name']
+[2026-12-16 16:00:37] [DEBUG] [src.bridge.bridge] 桥请求 transfer.download 参数键=['disk_id', 'file_size', 'filename', 'rel_path', 'save_path']
+[2026-12-16 16:00:37] [INFO] [src.utils.transfer_manager] 传输任务已提交 077476ee [download] probe-upload.txt
+[2026-12-16 16:00:37] [INFO] [src.services.file_service] 文件下载完成: probe-upload.txt → /tmp/jf-rpm-116/dl-probe.txt（35 字节）
+[2026-12-16 16:00:37] [DEBUG] [src.bridge.bridge] 桥请求 api.request 参数键=['body', 'method', 'path', 'plain']
+[2026-12-16 16:00:37] [DEBUG] [src.bridge.api_gateway] 桥转发 HTTP GET /api/v1/files/list（明文=False）
+[2026-12-16 16:01:00] [DEBUG] [src.bridge.bridge] 桥请求 auth.keepalive 参数键=[]
+[2026-12-16 16:01:09] [DEBUG] [src.bridge.bridge] 桥请求 media.close 参数键=[]
+[2026-12-16 16:01:10] [DEBUG] [src.bridge.bridge] 桥请求 api.request 参数键=['body', 'method', 'path', 'plain']
+[2026-12-16 16:01:10] [DEBUG] [src.bridge.bridge] 桥请求 file_assoc.get 参数键=[]
+[2026-12-16 16:01:10] [DEBUG] [src.bridge.api_gateway] 桥转发 HTTP GET /api/v1/users/me/totp（明文=False）
+[2026-12-16 16:01:10] [DEBUG] [src.bridge.bridge] 桥请求 editor.shortcutsLoad 参数键=[]
+[2026-12-16 16:01:10] [DEBUG] [src.bridge.bridge] 桥请求 api.request 参数键=['body', 'method', 'path', 'plain']
+[2026-12-16 16:01:10] [DEBUG] [src.bridge.api_gateway] 桥转发 HTTP GET /api/v1/virtual-disks（明文=False）
+[2026-12-16 16:01:10] [DEBUG] [src.bridge.bridge] 桥请求 api.request 参数键=['body', 'method', 'path', 'plain']
+[2026-12-16 16:01:10] [DEBUG] [src.bridge.api_gateway] 桥转发 HTTP GET /api/v1/notes/disk-config（明文=False）
+[2026-12-16 16:01:10] [DEBUG] [src.bridge.bridge] 桥请求 security.localEncryptionStatus 参数键=[]
+[2026-12-16 16:01:10] [ERROR] [src.utils.http_client] API 请求失败 [403]: 仅管理员可操作

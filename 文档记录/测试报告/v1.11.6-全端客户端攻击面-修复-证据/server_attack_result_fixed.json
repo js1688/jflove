@@ -1,6 +1,6 @@
 {
  "server": "http://127.0.0.1:8989",
- "time": "2026-12-16 09:40:32",
+ "time": "2026-12-16 16:07:35",
  "results": [
   {
    "check": "whitelist_plain",
@@ -40,8 +40,8 @@
    "expected_match": true,
    "expect": "fixed",
    "invariant": false,
-   "detail": "first=200 second=400 rows=1 name=REDO-REPLAY-1797385230",
-   "name": "REDO-REPLAY-1797385230"
+   "detail": "first=200 second=400 rows=1 name=REDO-REPLAY-1797408453",
+   "name": "REDO-REPLAY-1797408453"
   },
   {
    "check": "empty_body_logout_dos",
@@ -89,7 +89,7 @@
    "expected_match": true,
    "expect": "fixed",
    "invariant": false,
-   "detail": "chunk_status=200 temp_exists=True plaintext_on_disk=False path=/home/tanjun/文档/code/jflove/jflove-server/build/tmp/upload/9da267a0-4c30-4c0d-86bb-62ad7b8b2acd/000000.chunk"
+   "detail": "chunk_status=200 temp_exists=True plaintext_on_disk=False path=/home/tanjun/文档/code/jflove/jflove-server/build/tmp/upload/889d251a-564c-4384-84ab-e492f32c8228/000000.chunk"
   },
   {
    "check": "token_ttl_info",

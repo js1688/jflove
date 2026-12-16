@@ -1,0 +1,17 @@
+{
+ "nokeyring": {
+  "local_dek_exists": true,
+  "dek_len": 32,
+  "has_token": true,
+  "has_refresh": true,
+  "server_url": "http://127.0.0.1:8989"
+ },
+ "api_status": 200,
+ "api_disks": 1,
+ "mkdir_status": 200,
+ "mkdir_path": "FROM-LINUX-DISK-1797274797",
+ "withkeyring": {
+  "local_dek_exists": false,
+  "session_has_ciphertext": true
+ }
+}

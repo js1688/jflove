@@ -1,0 +1,609 @@
+
+> jflove-web@1.11.4 test
+> vitest run
+
+
+ RUN  v2.1.9 /home/tanjun/文档/code/jflove/jflove-web
+
+ ✓ tests/layouts/navigation-v150.test.ts (19 tests) 13ms
+ ✓ tests/utils/offline-download.test.ts (30 tests) 15ms
+ ✓ tests/utils/markdown-insert.test.ts (13 tests) 14ms
+ ✓ tests/stores/theme-store.test.ts (11 tests) 32ms
+ ✓ tests/utils/download-store.test.ts (8 tests) 16ms
+ ✓ tests/utils/local-storage-encryption.test.ts (11 tests) 209ms
+ ✓ tests/utils/session-encryption.test.ts (5 tests) 234ms
+stderr | tests/services/file-service-download-v190.test.ts > 下载断点续传 · 续传与导出 > 从本地已存偏移续传：带 range_start、提示已从 X% 继续、完成后拼 Blob 并清理临时数据
+[local-crypto] 无法获取 DEK，jflove_token 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[session] token 未能加密落盘（IndexedDB 不可用？仅内存态）
+
+ ✓ tests/utils/stream-frame.test.ts (15 tests) 92ms
+stderr | tests/services/file-service-download-v190.test.ts > 下载断点续传 · 续传与导出 > 首次下载（无本地 part）：从头下载并导出，完成后清理
+[local-crypto] 无法获取 DEK，jflove_token 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[session] token 未能加密落盘（IndexedDB 不可用？仅内存态）
+
+stderr | tests/utils/http-client.test.ts > http-client 加密请求 > 明文 POST（key-exchange）不带加密信封
+[local-crypto] 无法获取 DEK，jflove_token 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[local-crypto] 无法获取 DEK，jflove_server_url 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[session] token 未能加密落盘（IndexedDB 不可用？仅内存态）
+[session] serverUrl 未能加密落盘（IndexedDB 不可用？仅内存态）
+
+stderr | tests/services/file-service-download-v190.test.ts > 下载断点续传 · 远端变化与降级 > 远端文件版本变化 → 删除本地 part 从头下载，并提示「文件已更新」
+[local-crypto] 无法获取 DEK，jflove_token 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[session] token 未能加密落盘（IndexedDB 不可用？仅内存态）
+
+stderr | tests/services/file-service-download-v190.test.ts > 下载断点续传 · 远端变化与降级 > 服务端未按请求偏移返回（旧服务端忽略 range_start）→ 从头下载，不拼坏文件
+[local-crypto] 无法获取 DEK，jflove_token 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[session] token 未能加密落盘（IndexedDB 不可用？仅内存态）
+
+stderr | tests/services/file-service-download-v190.test.ts > 下载断点续传 · 远端变化与降级 > 偏移越界（416）→ 清空本地 part 从头下载
+[local-crypto] 无法获取 DEK，jflove_token 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[session] token 未能加密落盘（IndexedDB 不可用？仅内存态）
+
+stderr | tests/services/file-service-download-v190.test.ts > 下载断点续传 · 远端变化与降级 > 浏览器不支持断点续传 → 回退整文件下载并明确提示（不得静默）
+[local-crypto] 无法获取 DEK，jflove_token 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[session] token 未能加密落盘（IndexedDB 不可用？仅内存态）
+
+stderr | tests/services/file-service-download-v190.test.ts > 下载断点续传 · 失败保留与放弃清理 > 流未下完（总大小不符）→ 抛错但保留本地 part 供续传
+[local-crypto] 无法获取 DEK，jflove_token 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[session] token 未能加密落盘（IndexedDB 不可用？仅内存态）
+
+stderr | tests/services/file-service-download-v190.test.ts > 下载断点续传 · 失败保留与放弃清理 > 本地分块被浏览器清理后不完整 → 清理残数据并提示重新下载（不陷在续传死循环）
+[local-crypto] 无法获取 DEK，jflove_token 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[session] token 未能加密落盘（IndexedDB 不可用？仅内存态）
+
+stderr | tests/services/file-service-download-v190.test.ts > 下载断点续传 · 失败保留与放弃清理 > 用户「放弃下载」→ 清理本地 part；不支持续传时返回 false
+[local-crypto] 无法获取 DEK，jflove_token 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[session] token 未能加密落盘（IndexedDB 不可用？仅内存态）
+
+ ✓ tests/services/file-service-download-v190.test.ts (9 tests) 105ms
+stderr | tests/utils/http-client.test.ts > http-client 加密请求 > GET 超长 path 的 query 信封完整无截断，且 URL 不含明文路径
+[local-crypto] 无法获取 DEK，jflove_token 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[local-crypto] 无法获取 DEK，jflove_server_url 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[session] token 未能加密落盘（IndexedDB 不可用？仅内存态）
+[session] serverUrl 未能加密落盘（IndexedDB 不可用？仅内存态）
+
+stderr | tests/utils/http-client.test.ts > http-client 加密请求 > downloadStream 走真 GET + URL query 信封并返回加密流 + 续传响应头
+[local-crypto] 无法获取 DEK，jflove_token 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[local-crypto] 无法获取 DEK，jflove_server_url 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[session] token 未能加密落盘（IndexedDB 不可用？仅内存态）
+[session] serverUrl 未能加密落盘（IndexedDB 不可用？仅内存态）
+
+stderr | tests/utils/http-client.test.ts > http-client 加密请求 > BL-3 POST：200 + 解不开的信封 → ApiError(502)，文案不含 nonce/ciphertext
+[local-crypto] 无法获取 DEK，jflove_token 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[local-crypto] 无法获取 DEK，jflove_server_url 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[session] token 未能加密落盘（IndexedDB 不可用？仅内存态）
+[session] serverUrl 未能加密落盘（IndexedDB 不可用？仅内存态）
+
+stderr | tests/utils/http-client.test.ts > http-client 加密请求 > BL-3 GET：200 + 解不开的信封 → ApiError(502)（URL query 信封路径同判定）
+[local-crypto] 无法获取 DEK，jflove_token 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[local-crypto] 无法获取 DEK，jflove_server_url 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[session] token 未能加密落盘（IndexedDB 不可用？仅内存态）
+[session] serverUrl 未能加密落盘（IndexedDB 不可用？仅内存态）
+
+stderr | tests/utils/http-client.test.ts > http-client 加密请求 > BL-3 边界：200 + 明文 body（非信封形状）→ 直返成功，不误伤明文白名单路径
+[local-crypto] 无法获取 DEK，jflove_token 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[local-crypto] 无法获取 DEK，jflove_server_url 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[session] token 未能加密落盘（IndexedDB 不可用？仅内存态）
+[session] serverUrl 未能加密落盘（IndexedDB 不可用？仅内存态）
+
+ ✓ tests/utils/http-client.test.ts (11 tests) 108ms
+ ✓ tests/services/file-service-upload-v190.test.ts (10 tests) 188ms
+ ✓ tests/utils/mermaid-geometry.test.ts (17 tests) 87ms
+ ✓ tests/utils/mermaid-render.test.ts (9 tests) 107ms
+ ✓ tests/utils/mermaid-security.test.ts (15 tests) 123ms
+ ✓ tests/utils/mermaid.test.ts (23 tests) 195ms
+ ✓ tests/services/offline-download-service.test.ts (13 tests) 40ms
+ ✓ tests/utils/local-crypto.test.ts (11 tests) 36ms
+ ✓ tests/layouts/brand-logo-v151.test.ts (6 tests) 39ms
+ ✓ tests/services/server-history-service.test.ts (11 tests) 124ms
+ ✓ tests/components/account-security-card.test.tsx (6 tests) 1005ms
+stderr | tests/services/server-history-service.test.ts
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[local-crypto] 无法获取 DEK，jflove_server_history 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/services/server-history-service.ts:68:18
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+[server-history] 历史地址未能加密落盘（仅内存态）
+
+ ✓ tests/pages/admin-system-page.test.tsx (6 tests) 917ms
+   ✓ 系统设置 · 离线下载全局策略 > 默认值缺失时按后端默认展示：总开关开启、数值为 2/4096/50/200、超时 90/15/60 351ms
+ ✓ tests/services/user-service-totp.test.ts (7 tests) 15ms
+ ✓ tests/utils/crypto.test.ts (7 tests) 92ms
+ ❯ tests/components/mermaid-block.test.tsx (9 tests | 1 failed) 1036ms
+   × MermaidBlock > 进入视口后渲染成功：插入经清洗的 SVG 并显示耗时与缩放控件 102ms
+     → expected '' to contain '<svg'
+   ✓ MermaidBlock > AC-10：缩放限制在 50%–400% 之间 397ms
+ ✓ tests/services/config-service-v190.test.ts (5 tests) 28ms
+ ✓ tests/error-visibility.test.ts (2 tests) 20ms
+ ✓ tests/pages/admin-system-page-v190.test.tsx (7 tests) 1066ms
+   ✓ 系统设置 · 存储与临时文件（v1.9.1 精简） > 默认值按服务端默认展示，且只有 3 项 347ms
+ ✓ tests/stores/transfer-store.test.ts (6 tests) 16ms
+ ✓ tests/utils/mermaid-engine-fallback.test.ts (3 tests) 49ms
+stderr | tests/stores/auth-store.test.ts > auth-store 认证状态 > 登出后清除登录状态
+[local-crypto] 无法获取 DEK，jflove_token 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[local-crypto] 无法获取 DEK，jflove_user_id 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[local-crypto] 无法获取 DEK，jflove_username 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[local-crypto] 无法获取 DEK，jflove_role 不做落盘（仅保留内存态，不写明文）： Error: IndexedDB 不可用
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:64:14
+    at new Promise (<anonymous>)
+    at openDb (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:59:10)
+    at readDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:81:20)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:238:28
+    at getOrCreateDek (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:244:3)
+    at setEncryptedItem (/home/tanjun/文档/code/jflove/jflove-web/src/utils/local-crypto.ts:454:17)
+    at processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at /home/tanjun/文档/code/jflove/jflove-web/src/utils/session.ts:151:18
+[session] token 未能加密落盘（IndexedDB 不可用？仅内存态）
+[session] userId 未能加密落盘（IndexedDB 不可用？仅内存态）
+[session] username 未能加密落盘（IndexedDB 不可用？仅内存态）
+[session] role 未能加密落盘（IndexedDB 不可用？仅内存态）
+
+ ✓ tests/stores/auth-store.test.ts (6 tests) 30ms
+ ✓ tests/components/server-dir-picker-modal.test.tsx (5 tests) 273ms
+ ✓ tests/components/state-views.test.tsx (11 tests) 304ms
+ ✓ tests/components/PageHeader.test.tsx (3 tests) 45ms
+ ✓ tests/pages/note-edit-v151.test.tsx (21 tests) 1488ms
+   ✓ 笔记编辑页：内容驱动默认模式（#4-b，AC-9 / AC-10 / AC-11） > 有内容的笔记：加载完成后进入预览模式，大纲栏渲染在预览区之后（AC-6 / AC-9） 370ms
+ ✓ tests/pages/admin-disks-picker.test.tsx (2 tests) 152ms
+ ✓ tests/pages/offline-download-page.test.tsx (6 tests) 1602ms
+   ✓ 离线下载页 · 轮询纪律（AC-232） > 任务全部终态后停止轮询 402ms
+   ✓ 离线下载页 · 轮询纪律（AC-232） > 页面切到后台停止轮询，切回前台重新拉起 521ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/components/mermaid-block.test.tsx > MermaidBlock > 进入视口后渲染成功：插入经清洗的 SVG 并显示耗时与缩放控件
+AssertionError: expected '' to contain '<svg'
+
+- Expected
++ Received
+
+- <svg
+
+ ❯ tests/components/mermaid-block.test.tsx:130:31
+    128|     expect(renderMermaidMock).toHaveBeenCalledWith('flowchart LR\n  A …
+    129|     const canvas = container.querySelector('.mmd-canvas');
+    130|     expect(canvas?.innerHTML).toContain('<svg');
+       |                               ^
+    131|     expect(screen.getByText('渲染 12 ms')).toBeInTheDocument();
+    132|     expect(screen.getByText('图表 2')).toBeInTheDocument();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed | 35 passed (36)
+      Tests  1 failed | 358 passed (359)
+   Start at  17:16:22
+   Duration  4.35s (transform 4.62s, setup 4.22s, collect 15.60s, tests 9.91s, environment 30.61s, prepare 5.53s)
+
+TEST2=1

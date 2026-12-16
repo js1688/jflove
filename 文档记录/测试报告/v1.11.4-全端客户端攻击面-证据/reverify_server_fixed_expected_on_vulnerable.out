@@ -1,0 +1,7 @@
+CHECK whitelist_plain PASS health=200 {"status":"ok"} admin_exists=200
+CHECK envelope_and_tamper PASS disks=200 True tamper=400
+CHECK replay FAIL first=200 replay=200
+CHECK empty_body_logout_dos FAIL logout=200 old_sid_after=401
+CHECK unauth_refresh_dos FAIL refresh=200 old_sid_after=401
+CHECK docs_exposed FAIL openapi=200 docs=200
+CHECK stream_total_header FAIL file=G2-sample.mp4 X-Stream-Total='1401990' status=200

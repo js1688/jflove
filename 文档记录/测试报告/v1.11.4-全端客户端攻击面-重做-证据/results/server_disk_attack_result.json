@@ -1,0 +1,24 @@
+{
+ "time": "2026-12-15 02:55:45",
+ "results": [
+  {
+   "check": "server_master_key",
+   "ok": true,
+   "detail": "master-key.pem mode=0o600 size=32 unwrap_dek(user3)=RfZwjAQBu0hS3XaRq5JkL+5SOngxl8uUjf95S0DpfYY= mitm_dek_match=True"
+  },
+  {
+   "check": "server_jwt_private_key",
+   "ok": true,
+   "detail": "forged_admin_jwt_create_disk status=200 data={'id': 5, 'message': '虚拟磁盘添加成功'} name=FORGED-FROM-DISK-1797274544"
+  },
+  {
+   "check": "ssh_password_plaintext_db",
+   "ok": true,
+   "detail": "create_status=200 row_found=True probe=SSH-PLAINTEXT-PROBE-e243b2bb2a55"
+  }
+ ],
+ "unwrapped_dek": "RfZwjAQBu0hS3XaRq5JkL+5SOngxl8uUjf95S0DpfYY=",
+ "mitm_dek": "RfZwjAQBu0hS3XaRq5JkL+5SOngxl8uUjf95S0DpfYY=",
+ "forged_jwt_name": "FORGED-FROM-DISK-1797274544",
+ "ssh_probe": "SSH-PLAINTEXT-PROBE-e243b2bb2a55"
+}

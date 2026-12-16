@@ -1,0 +1,2 @@
+    versionCode=1011006 minSdk=24 targetSdk=36
+    versionName=1.11.6

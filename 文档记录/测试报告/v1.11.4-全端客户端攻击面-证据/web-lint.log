@@ -1,0 +1,5 @@
+
+> jflove-web@1.11.4 lint
+> eslint src/ tests/
+
+LINT=0

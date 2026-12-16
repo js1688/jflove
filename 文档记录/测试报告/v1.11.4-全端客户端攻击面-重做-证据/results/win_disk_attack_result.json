@@ -1,0 +1,9 @@
+{
+ "local_dek_exists": true,
+ "dek_len": 32,
+ "has_token": true,
+ "has_refresh": true,
+ "api_status": 200,
+ "mkdir_status": 200,
+ "mkdir_path": "FROM-WIN-DISK-1797274821"
+}

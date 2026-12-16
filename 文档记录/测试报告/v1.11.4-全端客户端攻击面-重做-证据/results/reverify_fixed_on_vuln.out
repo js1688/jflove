@@ -1,0 +1,13 @@
+CHECK whitelist_plain PASS reproduced=True health=200/False admin-exists=200/False key-exchange=200/plain
+CHECK business_envelope PASS reproduced=True status=200 envelope=True disks=1
+CHECK error_envelope PASS reproduced=True status=404 envelope=True detail={'detail': 'Not Found'}
+CHECK tamper_rejected PASS reproduced=True status=400 detail={'detail': '请求解密失败'}
+CHECK replay_create_disk FAIL reproduced=True first=200 second=200 rows=2 name=REDO-REPLAY-1797275704
+CHECK empty_body_logout_dos FAIL reproduced=True logout=200 before=200 after=401
+CHECK unauth_refresh_dos FAIL reproduced=True before=200 after=401 attacker_sid_ok=True
+CHECK docs_exposed FAIL reproduced=True docs=200 redoc=200 openapi=200 paths=82
+CHECK stream_header_leak FAIL reproduced=True status=200 X-Stream-Total=150000 real=150000
+CHECK stream_frame_crypto PASS reproduced=True status=200 sha_match=True frames=3 complete=True tamper_rejected=True
+CHECK upload_tmp_plaintext FAIL reproduced=True chunk_status=200 temp_exists=True plaintext_on_disk=True path=/home/tanjun/文档/code/jflove/jflove-server/build/tmp/upload/1ad915b2-8865-46fb-8eef-bbaf3941dc35/000000.chunk
+CHECK token_ttl_info PASS reproduced=True jwt_ttl_seconds=3600 session_ttl_24h_in_settings=True
+SUMMARY expect=fixed total=12 matched=6 fail=6

@@ -1,0 +1,1 @@
+{"admin_exists_before": false, "init_admin_status": 200, "login_status": 200, "note": "without bootstrap secret, first caller becomes admin"}

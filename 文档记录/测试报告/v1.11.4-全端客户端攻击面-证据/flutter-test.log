@@ -1,0 +1,283 @@
+00:00 +0: loading /home/tanjun/文档/code/jflove/jflove-app/test/services/auth_service_test.dart
+00:00 +0: /home/tanjun/文档/code/jflove/jflove-app/test/services/auth_service_test.dart: AuthService AuthService 构造函数
+00:00 +1: /home/tanjun/文档/code/jflove/jflove-app/test/services/error_message_test.dart: userFacingError AppException 只暴露 message，不暴露 AppException(...) 包装
+00:00 +2: /home/tanjun/文档/code/jflove/jflove-app/test/services/error_message_test.dart: userFacingError Dio 连接错误转换为中文文案
+00:00 +3: /home/tanjun/文档/code/jflove/jflove-app/test/services/error_message_test.dart: userFacingError Dio 超时转换为中文文案
+00:00 +4: /home/tanjun/文档/code/jflove/jflove-app/test/services/error_message_test.dart: userFacingError 未知异常使用调用方给的兜底文案
+00:00 +5: /home/tanjun/文档/code/jflove/jflove-app/test/services/error_message_test.dart: userFacingError AppException 空消息回落到兜底文案
+00:01 +6: /home/tanjun/文档/code/jflove/jflove-app/test/services/offline_download_service_test.dart: OfflineDownloadService tasks：GET /api/v1/offline/tasks，body 只带 page/page_size
+00:01 +7: /home/tanjun/文档/code/jflove/jflove-app/test/services/offline_download_service_test.dart: OfflineDownloadService detail：GET /api/v1/offline/detail，task_id 走加密 body
+00:01 +8: /home/tanjun/文档/code/jflove/jflove-app/test/services/offline_download_service_test.dart: OfflineDownloadService meta：GET /api/v1/offline/meta，附加参数为 null（仅 token）
+00:01 +9: /home/tanjun/文档/code/jflove/jflove-app/test/services/offline_download_service_test.dart: OfflineDownloadService analyze：POST /analyze，url 走加密 body
+00:01 +10: /home/tanjun/文档/code/jflove/jflove-app/test/services/offline_download_service_test.dart: OfflineDownloadService select：POST /select，字段与 controller 完全一致
+00:01 +11: /home/tanjun/文档/code/jflove/jflove-app/test/services/offline_download_service_test.dart: OfflineDownloadService nextPage：POST /next-page
+00:01 +12: /home/tanjun/文档/code/jflove/jflove-app/test/services/offline_download_service_test.dart: OfflineDownloadService cancel / retry / deleteRecord：POST + task_id
+00:01 +13: /home/tanjun/文档/code/jflove/jflove-app/test/services/offline_download_service_test.dart: OfflineDownloadService saveSettings：POST /settings，disk_id/rel_path/create
+00:01 +14: /home/tanjun/文档/code/jflove/jflove-app/test/services/offline_download_service_test.dart: OfflineDownloadService 服务源码不直接使用 dio / 明文 URL 业务参数
+00:01 +15: /home/tanjun/文档/code/jflove/jflove-app/test/utils/crypto_test.dart: X25519 ECDH 密钥对生成
+00:01 +16: /home/tanjun/文档/code/jflove/jflove-app/test/utils/crypto_test.dart: X25519 ECDH ECDH 派生 session_key 长度
+00:01 +17: /home/tanjun/文档/code/jflove/jflove-app/test/utils/crypto_test.dart: X25519 ECDH ECDH 派生 session_key 长度
+00:01 +18: /home/tanjun/文档/code/jflove/jflove-app/test/utils/crypto_test.dart: X25519 ECDH ECDH 派生 session_key 长度
+00:01 +19: /home/tanjun/文档/code/jflove/jflove-app/test/utils/stream_frame_test.dart: StreamFrameParser 篡改帧应被跳过
+00:01 +20: /home/tanjun/文档/code/jflove/jflove-app/test/utils/stream_frame_test.dart: StreamFrameParser 篡改帧应被跳过
+00:01 +21: /home/tanjun/文档/code/jflove/jflove-app/test/utils/crypto_test.dart: ChaCha20-Poly1305 加密信封 整包加密-解密往返
+00:01 +22: /home/tanjun/文档/code/jflove/jflove-app/test/utils/crypto_test.dart: ChaCha20-Poly1305 加密信封 篡改密文应抛出异常
+00:02 +23: /home/tanjun/文档/code/jflove/jflove-app/test/utils/stream_proxy_time_test.dart: StreamProxy v1.4.2 纯 byte 模式 URL 不含 seek 版本号 query（v1.4.2 移除 ?v=）
+00:02 +24: /home/tanjun/文档/code/jflove/jflove-app/test/utils/crypto_test.dart: ChaCha20-Poly1305 加密信封 错误的 nonce 应抛出异常
+00:02 +25: /home/tanjun/文档/code/jflove/jflove-app/test/utils/crypto_test.dart: ChaCha20-Poly1305 加密信封 错误的 nonce 应抛出异常
+00:02 +26: /home/tanjun/文档/code/jflove/jflove-app/test/utils/crypto_test.dart: 流式分片加密 流式分片加密-解密往返
+00:02 +27: /home/tanjun/文档/code/jflove/jflove-app/test/utils/crypto_test.dart: 流式分片加密 空数据加密
+00:02 +28: /home/tanjun/文档/code/jflove/jflove-app/test/utils/crypto_test.dart: 流式分片加密 大块数据（64KB）加密往返
+00:02 +29: /home/tanjun/文档/code/jflove/jflove-app/test/utils/crypto_test.dart: 安全用例 - 加密信封往返 测试向量：字符串加密解密一致
+00:08 +30: /home/tanjun/文档/code/jflove/jflove-app/test/async_error_state_test.dart: 失败 provider 立刻进入 error 状态，不经过重试等待期
+00:08 +31: /home/tanjun/文档/code/jflove/jflove-app/test/async_error_state_test.dart: AsyncValue.when 在失败后走 error 分支（不是 loading）
+00:08 +32: /home/tanjun/文档/code/jflove/jflove-app/test/async_error_state_test.dart: AsyncValue.when 在失败后走 error 分支（不是 loading）
+00:08 +33: /home/tanjun/文档/code/jflove/jflove-app/test/async_error_state_test.dart: AsyncValue.when 在失败后走 error 分支（不是 loading）
+00:08 +34: /home/tanjun/文档/code/jflove/jflove-app/test/async_error_state_test.dart: AsyncValue.when 在失败后走 error 分支（不是 loading）
+00:08 +35: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: (setUpAll)
+00:08 +35: /home/tanjun/文档/code/jflove/jflove-app/test/async_error_state_test.dart: 显式 invalidate 后重试（ErrorState 的 onRetry 语义）
+00:08 +36: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 成功响应解密后业务字段完整（含中文与二进制 base64）
+[HTTP] POST http://127.0.0.1:44777/api/v1/ok
+00:09 +37: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 成功响应解密后业务字段完整（含中文与二进制 base64）
+00:09 +38: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 成功响应解密后业务字段完整（含中文与二进制 base64）
+00:09 +39: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 成功响应解密后业务字段完整（含中文与二进制 base64）
+00:09 +40: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 成功响应解密后业务字段完整（含中文与二进制 base64）
+00:09 +41: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 成功响应解密后业务字段完整（含中文与二进制 base64）
+00:09 +42: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 成功响应解密后业务字段完整（含中文与二进制 base64）
+00:09 +43: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 成功响应解密后业务字段完整（含中文与二进制 base64）
+00:09 +44: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 成功响应解密后业务字段完整（含中文与二进制 base64）
+00:09 +45: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 成功响应解密后业务字段完整（含中文与二进制 base64）
+00:09 +46: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 成功响应解密后业务字段完整（含中文与二进制 base64）
+00:09 +47: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 成功响应解密后业务字段完整（含中文与二进制 base64）
+00:09 +48: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 成功响应解密后业务字段完整（含中文与二进制 base64）
+00:09 +49: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 成功响应解密后业务字段完整（含中文与二进制 base64）
+00:09 +50: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 成功响应解密后业务字段完整（含中文与二进制 base64）
+00:09 +50: /home/tanjun/文档/code/jflove/jflove-app/test/mermaid_render_test.dart: 降级语义 磁盘缓存不可用（插件缺失）时不抛异常：读返回 null、写静默失败
+[mermaid] 写缓存失败：Binding has not yet been initialized.
+The "instance" getter on the ServicesBinding binding mixin is only available once that binding has been initialized.
+Typically, this is done by calling "WidgetsFlutterBinding.ensureInitialized()" or "runApp()" (the latter calls the former). Typically this call is done in the "void main()" method. The "ensureInitialized" method is idempotent; calling it multiple times is not harmful. After calling that method, the "instance" getter will return the binding.
+In a test, one can call "TestWidgetsFlutterBinding.ensureInitialized()" as the first line in the test's "main()" method to initialize the binding.
+If ServicesBinding is a custom binding mixin, there must also be a custom binding class, like WidgetsFlutterBinding, but that mixes in the selected binding, and that is the class that must be constructed before using the "instance" getter.
+00:09 +51: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 成功响应解密后业务字段完整（含中文与二进制 base64）
+00:09 +52: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 错误响应（403/422）也是加密信封，客户端解出中文 detail
+[HTTP] POST http://127.0.0.1:44777/api/v1/err403
+[HTTP] POST http://127.0.0.1:44777/api/v1/err422
+00:09 +53: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ① 加密信封往返 密文被篡改：认证失败 → 不把半个数据当成功结果
+[HTTP] POST http://127.0.0.1:44777/api/v1/tampered
+00:09 +54: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: §9.3：JWT 只走加密 body，不出现 Authorization 头 请求头只有 X-Session-ID，token 在解密后的 body 内
+[HTTP] POST http://127.0.0.1:44777/api/v1/ok
+00:09 +55: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: §9.3：JWT 只走加密 body，不出现 Authorization 头 GET 也把参数放加密 body（URL 上不出现业务参数）
+[HTTP] GET http://127.0.0.1:44777/api/v1/ok
+00:09 +56: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ③ 文件下载流 逐帧解密后字节与原始内容一致（含中文与二进制）
+[HTTP] GET http://127.0.0.1:44777/api/v1/download
+00:09 +57: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ③ 文件下载流 被篡改的帧不会吐出明文（认证失败即丢弃该帧）
+[HTTP] GET http://127.0.0.1:44777/api/v1/download-tampered
+00:09 +58: /home/tanjun/文档/code/jflove/jflove-app/test/mermaid_webview_security_test.dart: (setUpAll)
+00:09 +58: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: ③ 文件下载流 下载请求同样只带 X-Session-ID，参数在加密 body 内
+[HTTP] GET http://127.0.0.1:44777/api/v1/download
+00:09 +59: /home/tanjun/文档/code/jflove/jflove-app/test/mermaid_webview_security_test.dart: (setUpAll)
+00:09 +59: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文接口（key-exchange / admin-exists）不带加密信封，只在客户端封装内调用
+00:09 +60: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文接口（key-exchange / admin-exists）不带加密信封，只在客户端封装内调用
+00:09 +61: /home/tanjun/文档/code/jflove/jflove-app/test/mermaid_webview_security_test.dart: WebView 的 JS 执行模式 渲染页允许 JS（渲染必需）并且只通过 JFLoveBridge 回传
+00:09 +62: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文调用点只出现在 auth_service 的白名单端点
+00:09 +63: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文调用点只出现在 auth_service 的白名单端点
+00:09 +64: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文调用点只出现在 auth_service 的白名单端点
+00:09 +65: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文调用点只出现在 auth_service 的白名单端点
+00:09 +66: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文调用点只出现在 auth_service 的白名单端点
+00:09 +67: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文调用点只出现在 auth_service 的白名单端点
+00:09 +68: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文调用点只出现在 auth_service 的白名单端点
+00:09 +69: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文调用点只出现在 auth_service 的白名单端点
+00:09 +70: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文调用点只出现在 auth_service 的白名单端点
+00:09 +71: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文调用点只出现在 auth_service 的白名单端点
+00:09 +72: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文调用点只出现在 auth_service 的白名单端点
+00:09 +73: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文调用点只出现在 auth_service 的白名单端点
+00:09 +74: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文调用点只出现在 auth_service 的白名单端点
+00:09 +75: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文调用点只出现在 auth_service 的白名单端点
+00:09 +76: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文调用点只出现在 auth_service 的白名单端点
+00:09 +77: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: 白名单边界（§9.1） 明文调用点只出现在 auth_service 的白名单端点
+00:09 +78: /home/tanjun/文档/code/jflove/jflove-app/test/http_error_decrypt_test.dart: (tearDownAll)
+00:10 +78: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 模板与三端同源 覆盖需求要求的 7 种图表类型
+00:10 +79: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 模板与三端同源 标签与桌面端 / Web 端一致
+00:10 +80: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 模板与三端同源 模板片段是闭合的 ```mermaid 围栏，且结尾有换行
+00:10 +81: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 插入到光标处 行中间插入：关键字在、围栏独占行首、光标落在片段之后
+00:10 +82: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 插入到光标处 光标在文末时直接追加，不产生多余空行丢失正文
+00:10 +83: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 插入到光标处 控件从未获焦点（selection 非法）时追加到末尾，原内容不丢
+00:10 +84: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 插入到光标处 有选区时替换选中内容（与工具栏其它按钮一致）
+00:10 +85: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 插入到光标处 整体赋 TextEditingValue：选区合法且 composing 已清空
+00:10 +86: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 与预览渲染链路一致 插入结果被 MermaidBuilder 判定为图表，而不是普通代码块
+00:10 +87: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 与预览渲染链路一致 插入结果被 MermaidBuilder 判定为图表，而不是普通代码块
+00:10 +88: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 与预览渲染链路一致 插入结果被 MermaidBuilder 判定为图表，而不是普通代码块
+00:10 +89: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 与预览渲染链路一致 插入结果被 MermaidBuilder 判定为图表，而不是普通代码块
+00:10 +90: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 与预览渲染链路一致 插入结果被 MermaidBuilder 判定为图表，而不是普通代码块
+00:11 +91: /home/tanjun/文档/code/jflove/jflove-app/test/note_preview_code_block_test.dart: 代码块内容不能被吞掉 行内 `code` 文本照常显示（此前被整段丢弃）
+00:11 +92: /home/tanjun/文档/code/jflove/jflove-app/test/note_preview_code_block_test.dart: 代码块内容不能被吞掉 行内 `code` 文本照常显示（此前被整段丢弃）
+00:11 +93: /home/tanjun/文档/code/jflove/jflove-app/test/note_preview_code_block_test.dart: 代码块内容不能被吞掉 行内 `code` 文本照常显示（此前被整段丢弃）
+00:11 +94: /home/tanjun/文档/code/jflove/jflove-app/test/note_preview_code_block_test.dart: 代码块内容不能被吞掉 行内 `code` 文本照常显示（此前被整段丢弃）
+00:11 +95: /home/tanjun/文档/code/jflove/jflove-app/test/note_preview_code_block_test.dart: 代码块内容不能被吞掉 行内 `code` 文本照常显示（此前被整段丢弃）
+00:11 +96: /home/tanjun/文档/code/jflove/jflove-app/test/note_preview_code_block_test.dart: 代码块内容不能被吞掉 行内 `code` 文本照常显示（此前被整段丢弃）
+00:11 +97: /home/tanjun/文档/code/jflove/jflove-app/test/note_preview_code_block_test.dart: 代码块内容不能被吞掉 行内 `code` 文本照常显示（此前被整段丢弃）
+00:11 +98: /home/tanjun/文档/code/jflove/jflove-app/test/note_preview_code_block_test.dart: 代码块内容不能被吞掉 行内 `code` 文本照常显示（此前被整段丢弃）
+00:11 +99: /home/tanjun/文档/code/jflove/jflove-app/test/note_preview_code_block_test.dart: 代码块内容不能被吞掉 行内 `code` 文本照常显示（此前被整段丢弃）
+00:11 +100: /home/tanjun/文档/code/jflove/jflove-app/test/note_preview_code_block_test.dart: 代码块内容不能被吞掉 行内 `code` 文本照常显示（此前被整段丢弃）
+00:11 +101: /home/tanjun/文档/code/jflove/jflove-app/test/note_preview_code_block_test.dart: 代码块内容不能被吞掉 行内 `code` 文本照常显示（此前被整段丢弃）
+00:11 +102: /home/tanjun/文档/code/jflove/jflove-app/test/note_preview_code_block_test.dart: 代码块内容不能被吞掉 行内 `code` 文本照常显示（此前被整段丢弃）
+00:11 +103: /home/tanjun/文档/code/jflove/jflove-app/test/note_preview_code_block_test.dart: 代码块内容不能被吞掉 行内 `code` 文本照常显示（此前被整段丢弃）
+00:11 +104: /home/tanjun/文档/code/jflove/jflove-app/test/note_preview_code_block_test.dart: 代码块内容不能被吞掉 行内 `code` 文本照常显示（此前被整段丢弃）
+00:11 +105: /home/tanjun/文档/code/jflove/jflove-app/test/note_preview_code_block_test.dart: 代码块内容不能被吞掉 行内 `code` 文本照常显示（此前被整段丢弃）
+00:11 +106: /home/tanjun/文档/code/jflove/jflove-app/test/note_preview_code_block_test.dart: 代码块内容不能被吞掉 行内 `code` 文本照常显示（此前被整段丢弃）
+00:11 +107: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:11 +108: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:11 +109: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:11 +110: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:11 +111: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:11 +112: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:11 +113: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:11 +114: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:11 +115: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:11 +116: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:11 +117: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:11 +118: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:11 +119: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:11 +120: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:11 +121: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +122: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +123: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +124: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +125: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +126: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +127: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +128: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +129: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +130: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +131: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +132: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +133: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +134: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +135: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +136: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +137: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +138: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +139: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +140: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +141: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +142: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +143: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +144: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +145: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +146: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +147: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +148: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +149: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +150: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +151: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +152: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +153: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +154: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +155: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +156: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +157: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +158: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +159: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +160: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +161: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +162: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +163: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +164: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +165: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +166: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +167: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +168: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +169: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +170: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +171: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +172: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 工具栏「插入图表」→ 选流程图 → 编辑器出现 ```mermaid 模板
+00:12 +173: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 窄屏下「插入图表」必须在可视区内（不能被工具栏滚动挤出去）
+00:13 +174: /home/tanjun/文档/code/jflove/jflove-app/test/note_diagram_insert_test.dart: 编辑页入口 插入可以撤销：撤销后回到插入前
+00:13 +175: /home/tanjun/文档/code/jflove/jflove-app/test/offline_download_page_test.dart: 列表展示状态/进度/来源域名/产物名/目标/失败原因
+00:14 +176: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 未配置默认目录：不发起分析，给出去设置入口（AC-253）
+00:15 +177: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 未配置默认目录：不发起分析，给出去设置入口（AC-253）
+00:15 +178: /home/tanjun/文档/code/jflove/jflove-app/test/offline_settings_sheet_test.dart: 展示当前默认目录，保存时带 disk_id/rel_path/create
+00:15 +179: /home/tanjun/文档/code/jflove/jflove-app/test/offline_settings_sheet_test.dart: 展示当前默认目录，保存时带 disk_id/rel_path/create
+00:15 +180: /home/tanjun/文档/code/jflove/jflove-app/test/offline_settings_sheet_test.dart: 展示当前默认目录，保存时带 disk_id/rel_path/create
+00:15 +181: /home/tanjun/文档/code/jflove/jflove-app/test/offline_settings_sheet_test.dart: 展示当前默认目录，保存时带 disk_id/rel_path/create
+00:15 +182: /home/tanjun/文档/code/jflove/jflove-app/test/offline_settings_sheet_test.dart: 展示当前默认目录，保存时带 disk_id/rel_path/create
+00:15 +183: /home/tanjun/文档/code/jflove/jflove-app/test/offline_settings_sheet_test.dart: 展示当前默认目录，保存时带 disk_id/rel_path/create
+00:15 +184: /home/tanjun/文档/code/jflove/jflove-app/test/offline_settings_sheet_test.dart: 展示当前默认目录，保存时带 disk_id/rel_path/create
+00:15 +185: /home/tanjun/文档/code/jflove/jflove-app/test/offline_settings_sheet_test.dart: 展示当前默认目录，保存时带 disk_id/rel_path/create
+00:15 +186: /home/tanjun/文档/code/jflove/jflove-app/test/offline_settings_sheet_test.dart: 展示当前默认目录，保存时带 disk_id/rel_path/create
+00:15 +187: /home/tanjun/文档/code/jflove/jflove-app/test/offline_settings_sheet_test.dart: 展示当前默认目录，保存时带 disk_id/rel_path/create
+00:15 +188: /home/tanjun/文档/code/jflove/jflove-app/test/offline_settings_sheet_test.dart: 展示当前默认目录，保存时带 disk_id/rel_path/create
+00:15 +189: /home/tanjun/文档/code/jflove/jflove-app/test/offline_settings_sheet_test.dart: 展示当前默认目录，保存时带 disk_id/rel_path/create
+00:15 +190: /home/tanjun/文档/code/jflove/jflove-app/test/offline_settings_sheet_test.dart: 展示当前默认目录，保存时带 disk_id/rel_path/create
+00:15 +191: /home/tanjun/文档/code/jflove/jflove-app/test/offline_settings_sheet_test.dart: 展示当前默认目录，保存时带 disk_id/rel_path/create
+00:15 +192: /home/tanjun/文档/code/jflove/jflove-app/test/offline_settings_sheet_test.dart: 展示当前默认目录，保存时带 disk_id/rel_path/create
+00:15 +193: /home/tanjun/文档/code/jflove/jflove-app/test/offline_settings_sheet_test.dart: 展示当前默认目录，保存时带 disk_id/rel_path/create
+00:15 +194: /home/tanjun/文档/code/jflove/jflove-app/test/offline_settings_sheet_test.dart: 展示当前默认目录，保存时带 disk_id/rel_path/create
+00:15 +195: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 分析 → 轮询 ready → 勾选 → 开始下载（AC-248）
+00:15 +196: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 分析 → 轮询 ready → 勾选 → 开始下载（AC-248）
+00:15 +197: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 分析 → 轮询 ready → 勾选 → 开始下载（AC-248）
+00:15 +198: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 分析 → 轮询 ready → 勾选 → 开始下载（AC-248）
+00:15 +199: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 分析 → 轮询 ready → 勾选 → 开始下载（AC-248）
+00:15 +200: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 分析 → 轮询 ready → 勾选 → 开始下载（AC-248）
+00:16 +201: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 分析 → 轮询 ready → 勾选 → 开始下载（AC-248）
+00:16 +202: /home/tanjun/文档/code/jflove/jflove-app/test/offline_download_page_test.dart: 「新建任务」通过 go_router 打开 /offline/new（回归：不能用 pushNamed）
+00:16 +203: /home/tanjun/文档/code/jflove/jflove-app/test/offline_download_page_test.dart: 「新建任务」通过 go_router 打开 /offline/new（回归：不能用 pushNamed）
+00:16 +204: /home/tanjun/文档/code/jflove/jflove-app/test/offline_download_page_test.dart: 「新建任务」通过 go_router 打开 /offline/new（回归：不能用 pushNamed）
+00:16 +205: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 快捷选择：只要音频只选中音频项
+00:16 +206: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 快捷选择：只要音频只选中音频项
+00:16 +207: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 快捷选择：只要音频只选中音频项
+00:16 +208: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 快捷选择：只要音频只选中音频项
+00:16 +209: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 快捷选择：只要音频只选中音频项
+00:16 +210: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 后台 isolate 哈希与同步结果一致
+00:16 +211: /home/tanjun/文档/code/jflove/jflove-app/test/transfer_service_test.dart: 上传链路：校验 → init → 分片 → complete，分片数按 512KB 切分
+00:16 +212: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 分析轮询连续失败 3 次：落到失败态并给中文提示（审查 M-1）
+00:16 +213: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 分析轮询连续失败 3 次：落到失败态并给中文提示（审查 M-1）
+00:16 +214: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 分析轮询连续失败 3 次：落到失败态并给中文提示（审查 M-1）
+00:16 +215: /home/tanjun/文档/code/jflove/jflove-app/test/offline_new_task_page_test.dart: 分析轮询连续失败 3 次：落到失败态并给中文提示（审查 M-1）
+00:16 +216: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 哈希过程回报进度：单调不减且不超过总量，最终 100%
+00:16 +217: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 哈希过程回报进度：单调不减且不超过总量，最终 100%
+00:16 +218: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 哈希过程回报进度：单调不减且不超过总量，最终 100%
+00:16 +219: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 哈希过程回报进度：单调不减且不超过总量，最终 100%
+00:17 +220: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 哈希过程回报进度：单调不减且不超过总量，最终 100%
+00:18 +221: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 哈希过程回报进度：单调不减且不超过总量，最终 100%
+00:18 +222: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 哈希过程回报进度：单调不减且不超过总量，最终 100%
+00:18 +223: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 哈希过程回报进度：单调不减且不超过总量，最终 100%
+00:18 +224: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 哈希过程回报进度：单调不减且不超过总量，最终 100%
+00:18 +225: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 哈希过程回报进度：单调不减且不超过总量，最终 100%
+00:18 +226: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 哈希过程回报进度：单调不减且不超过总量，最终 100%
+00:18 +227: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 哈希过程回报进度：单调不减且不超过总量，最终 100%
+00:18 +228: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 哈希过程回报进度：单调不减且不超过总量，最终 100%
+00:18 +229: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 哈希过程回报进度：单调不减且不超过总量，最终 100%
+00:18 +230: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 哈希过程回报进度：单调不减且不超过总量，最终 100%
+00:18 +231: /home/tanjun/文档/code/jflove/jflove-app/test/remote_list_page_test.dart: 渲染分组、连接卡片与跳板标记
+00:18 +232: /home/tanjun/文档/code/jflove/jflove-app/test/remote_list_page_test.dart: 渲染分组、连接卡片与跳板标记
+00:19 +233: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 取消哈希立即以 HashingCancelled 结束
+00:19 +234: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 取消哈希立即以 HashingCancelled 结束
+00:19 +235: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 取消哈希立即以 HashingCancelled 结束
+00:19 +236: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 取消哈希立即以 HashingCancelled 结束
+00:19 +237: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 取消哈希立即以 HashingCancelled 结束
+00:19 +238: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 取消哈希立即以 HashingCancelled 结束
+00:19 +239: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 取消哈希立即以 HashingCancelled 结束
+00:19 +240: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 取消哈希立即以 HashingCancelled 结束
+00:20 +241: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 取消哈希立即以 HashingCancelled 结束
+00:20 +242: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 取消哈希立即以 HashingCancelled 结束
+00:20 +243: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 取消哈希立即以 HashingCancelled 结束
+00:20 +244: /home/tanjun/文档/code/jflove/jflove-app/test/file_hash_test.dart: 取消哈希立即以 HashingCancelled 结束
+00:20 +245: /home/tanjun/文档/code/jflove/jflove-app/test/admin_users_totp_test.dart: 菜单「强制两步验证」→ 调用服务端并刷新列表 + 提示
+00:20 +246: /home/tanjun/文档/code/jflove/jflove-app/test/account_security_test.dart: AccountSecurityCard（设置页「账号安全」） 开启向导：二维码 → 6 位验证码 → 8 个恢复码只展示一次
+00:20 +247: /home/tanjun/文档/code/jflove/jflove-app/test/account_security_test.dart: AccountSecurityCard（设置页「账号安全」） 开启向导：二维码 → 6 位验证码 → 8 个恢复码只展示一次
+00:20 +248: /home/tanjun/文档/code/jflove/jflove-app/test/account_security_test.dart: AccountSecurityCard（设置页「账号安全」） 开启向导：二维码 → 6 位验证码 → 8 个恢复码只展示一次
+00:21 +249: /home/tanjun/文档/code/jflove/jflove-app/test/account_security_test.dart: AccountSecurityCard（设置页「账号安全」） 开启向导：二维码 → 6 位验证码 → 8 个恢复码只展示一次
+00:21 +250: /home/tanjun/文档/code/jflove/jflove-app/test/account_security_test.dart: AccountSecurityCard（设置页「账号安全」） 开启向导：二维码 → 6 位验证码 → 8 个恢复码只展示一次
+00:21 +251: /home/tanjun/文档/code/jflove/jflove-app/test/admin_users_totp_test.dart: 取消重置不产生任何调用
+00:21 +252: /home/tanjun/文档/code/jflove/jflove-app/test/account_security_test.dart: AccountSecurityCard（设置页「账号安全」） 改密：两次输入不一致 → 本地报错且不调用服务端
+00:21 +253: /home/tanjun/文档/code/jflove/jflove-app/test/account_security_test.dart: AccountSecurityCard（设置页「账号安全」） 改密成功 → 清空会话（含 refreshToken）并回登录页
+00:22 +254: /home/tanjun/文档/code/jflove/jflove-app/test/account_security_test.dart: AccountSecurityCard（设置页「账号安全」） 重置两步验证：输入当前密码 → 清会话并回登录页
+00:22 +255: /home/tanjun/文档/code/jflove/jflove-app/test/account_security_test.dart: SettingsPage（账号安全入口可达） 设置页挂载「账号安全」卡片并展示修改密码入口
+00:22 +256: /home/tanjun/文档/code/jflove/jflove-app/test/account_security_test.dart: ResetTotpDialog（被强制用户的文案） 被强制时提示「重置后仍需重新配置」
+00:23 +257: /home/tanjun/文档/code/jflove/jflove-app/test/widget_test.dart: JFLove app renders login page
+00:24 +258: /home/tanjun/文档/code/jflove/jflove-app/test/widget_test.dart: Login page has required fields
+00:24 +259: /home/tanjun/文档/code/jflove/jflove-app/test/widget_test.dart: Login page has server URL field
+00:24 +260: /home/tanjun/文档/code/jflove/jflove-app/test/widget_test.dart: Settings page renders admin panel entry
+00:25 +261: All tests passed!
+FTEST=0

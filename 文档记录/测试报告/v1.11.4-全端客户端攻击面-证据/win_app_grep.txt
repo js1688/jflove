@@ -1,0 +1,7 @@
+
+[2026-12-14 17:09:24] [WARNING] [src.utils.local_crypto] д�����ϵͳ��Կ��ʧ�ܣ�error�������ñ�����Կ�ļ�
+[2026-12-14 17:09:24] [WARNING] [src.utils.local_crypto] keyring �����ã��״������Ѵ��� storage/.local-dek��Ȩ�� 0600��
+���Լ��ܲ�������
+[2026-12-14 17:10:40] [INFO] [src.services.auth_service] �û���¼�ɹ�: vmtest (role=user)
+
+

@@ -1,0 +1,7 @@
+{
+ "mode": "jwt",
+ "pid": 3967190,
+ "tokens": [
+  "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIzIiwidXNlcm5hbWUiOiJ2bXRlc3QiLCJyb2xlIjoidXNlciIsInZlciI6MCwiaWF0IjoxNzk3MjczMjk4LCJleHAiOjE3OTcyNzY4OTh9.bSztzIISS7_akfJEPo9RuA2x1LiHg1zU5XUEeHqOy8q11Zig23YfjxNuAOx2g8Lk0jOUVyvyRxvHTYImODxzAg"
+ ]
+}

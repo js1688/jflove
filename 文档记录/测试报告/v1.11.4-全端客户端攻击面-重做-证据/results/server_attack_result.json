@@ -1,0 +1,67 @@
+{
+ "server": "http://127.0.0.1:8989",
+ "time": "2026-12-15 02:32:33",
+ "results": [
+  {
+   "check": "whitelist_plain",
+   "ok": true,
+   "detail": "health=200/False admin-exists=200/False key-exchange=200/plain"
+  },
+  {
+   "check": "business_envelope",
+   "ok": true,
+   "detail": "status=200 envelope=True disks=1"
+  },
+  {
+   "check": "error_envelope",
+   "ok": true,
+   "detail": "status=404 envelope=True detail={'detail': 'Not Found'}"
+  },
+  {
+   "check": "tamper_rejected",
+   "ok": true,
+   "detail": "status=400 detail={'detail': '请求解密失败'}"
+  },
+  {
+   "check": "replay_create_disk",
+   "ok": true,
+   "detail": "first=200 second=200 rows=2 name=REDO-REPLAY-1797273151",
+   "name": "REDO-REPLAY-1797273151"
+  },
+  {
+   "check": "empty_body_logout_dos",
+   "ok": true,
+   "detail": "logout=200 before=200 after=401"
+  },
+  {
+   "check": "unauth_refresh_dos",
+   "ok": true,
+   "detail": "before=200 after=401 attacker_sid_ok=True"
+  },
+  {
+   "check": "docs_exposed",
+   "ok": true,
+   "detail": "docs=200 redoc=200 openapi=200 paths=82"
+  },
+  {
+   "check": "stream_header_leak",
+   "ok": true,
+   "detail": "status=200 X-Stream-Total=150000 real=150000"
+  },
+  {
+   "check": "stream_frame_crypto",
+   "ok": true,
+   "detail": "status=200 sha_match=True frames=3 complete=True tamper_rejected=True"
+  },
+  {
+   "check": "upload_tmp_plaintext",
+   "ok": true,
+   "detail": "chunk_status=200 temp_exists=True plaintext_on_disk=True path=/home/tanjun/文档/code/jflove/jflove-server/build/tmp/upload/98c4e533-1321-438a-ba47-3134e365f26d/000000.chunk"
+  },
+  {
+   "check": "token_ttl_info",
+   "ok": true,
+   "detail": "jwt_ttl_seconds=3600 session_ttl_24h_in_settings=True"
+  }
+ ]
+}
