@@ -215,3 +215,16 @@ class TestPackaging:
         kb.mkdir(parents=True)
         (kb / "Windows.py").write_text("", encoding="utf-8")
         build.assert_keyring_bundled("onedir")
+
+    def test_产物门禁认PYZ模块清单(self, tmp_path, monkeypatch):
+        """v1.11.6：PyInstaller 把纯 Python 模块打进 PYZ.pyz，不能只看 .py 文件"""
+        build = self._load_build()
+        dist = tmp_path / "dist"
+        (dist / "JFLove" / "_internal").mkdir(parents=True)
+        monkeypatch.setattr(build, "DIST_DIR", dist)
+        monkeypatch.setattr(build, "APP_NAME", "JFLove")
+        monkeypatch.setattr(
+            build, "_pyz_module_names",
+            lambda _d: {"keyring.backends.Windows", "win32ctypes", "json"},
+        )
+        build.assert_keyring_bundled("onedir")

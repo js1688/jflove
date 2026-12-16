@@ -148,7 +148,7 @@ async def _repair_db_factory():
 
 app = FastAPI(
     title="JFLove Server",
-    version="1.11.5",
+    version="1.11.6",
     lifespan=lifespan,
     # v1.11.4：OpenAPI 文档默认关闭（/docs、/redoc、/openapi.json 均 404）；
     # 需要时设置环境变量 JFLOVE_DOCS_ENABLED=1 显式开启。

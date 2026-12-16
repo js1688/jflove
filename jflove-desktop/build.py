@@ -547,12 +547,16 @@ def _pyz_module_names(archive_dir: Path) -> set[str]:
     try:
         from PyInstaller.archive.readers import CArchiveReader, ZlibArchiveReader
 
-        app = archive_dir / "JFLove"
-        if not app.exists():
+        # 可执行文件在 onedir 根目录（Windows 是 JFLove.exe，Linux/macOS 是 JFLove）；
+        # PYZ 嵌在可执行文件的 CArchive 里。此前误从 `_internal/` 下找可执行文件，
+        # 导致读不到 → 真实 Windows CI 误报「keyring 未随包」。
+        candidates = [archive_dir / "JFLove", archive_dir / "JFLove.exe"]
+        app = next((c for c in candidates if c.exists()), None)
+        if app is None:
             return set()
         reader = CArchiveReader(str(app))
         pyz_bytes = reader.extract("PYZ.pyz")
-        tmp = archive_dir.parent / "_pyz_probe.pyz"
+        tmp = archive_dir / "_pyz_probe.pyz"
         tmp.write_bytes(pyz_bytes)
         try:
             z = ZlibArchiveReader(str(tmp))
@@ -577,14 +581,15 @@ def assert_keyring_bundled(mode: str) -> None:
     if mode != "onedir":
         log(f"[skip] {mode} 产物不做 keyring 门禁（onefile 的模块在 _MEIPASS 里）")
         return
-    base = _onedir_path() / "_internal"
+    root = _onedir_path()
+    base = root / "_internal"
     if not base.is_dir():
-        base = _onedir_path()
+        base = root
     found_keyring = list(base.rglob("keyring/backends/Windows.py"))
     found_win32ctypes = list(base.rglob("win32ctypes/__init__.py"))
     pyz_names: set[str] = set()
     if not found_keyring:
-        pyz_names = _pyz_module_names(base)
+        pyz_names = _pyz_module_names(root)
         found_keyring = "keyring.backends.Windows" in pyz_names
         found_win32ctypes = found_win32ctypes or any(
             n.startswith("win32ctypes") for n in pyz_names
