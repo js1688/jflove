@@ -37,7 +37,9 @@ description: "前端工程师，负责 jflove-web 浏览器端应用开发（Rea
 - **X25519 ECDH** 使用 `SubtleCrypto.generateKey({name: 'X25519'}, ...)` + `SubtleCrypto.deriveBits()`；非安全上下文回退 `@noble/curves` 的 `x25519.keygen()` / `x25519.getSharedSecret()`（`crypto.ts` 的 `generateKeyPairJS` / `deriveSessionKeyJS`）。
 - **HKDF-SHA256** 使用 `SubtleCrypto.deriveBits({name: 'HKDF', hash: 'SHA-256', salt: ..., info: ...}, ...)`，盐固定 `b"jflove-v1"`，产出 32 字节 session_key；纯 JS 回退用 `@noble/hashes` 的 `hkdf(sha256)`。
 - **加密信封格式**（与后端/桌面端/移动端完全一致）：`{"nonce": "<Base64 12B>", "ciphertext": "<Base64>"}`
-- **GET 只读接口**：浏览器禁止 GET 携带 body，将加密信封放入 URL query（`?nonce=...&ciphertext=...`），query 中仅含密文、**不含任何明文业务参数**。
+- **只读接口**：一律 `POST + 加密 body` 并带兼容头 `X-JFLove-Read-Method: GET`（服务端按该头路由到原 GET 逻辑）；**不得再把加密信封放进 URL query**（旧 `GET ?nonce=...&ciphertext=...` 仅作旧服务端兼容）。
+- **响应 fail-closed**：按请求路径判明文白名单（仅 `/health`、`/api/v1/auth/key-exchange`、`/api/v1/auth/admin-exists`）；非白名单 200 不是可解信封 → `ApiError(502, "响应解密失败…")`，不展示明文 detail。请求明文自动带 `_ts`/`_nonce`；刷新会话带旧会话密钥 HMAC `proof`；下载请求 `meta_frame=true`，响应头不再有 `X-Stream-Total`/`X-File-Version`。
+- **本地加密边界**：DEK 与密文同在 IndexedDB/localStorage profile，整份 profile 离线可解 —— 注释 / 安全状态页须如实标注，**不得宣称挡住翻 profile**；进程内存明文（session_key/JWT）同样不在防护范围。
 - **流式帧格式**（文件下载）：`[4B 大端长度][12B nonce][密文+16B Poly1305 tag]`，通过 `ReadableStream` 逐帧解析（`stream-frame.ts`）。
 - **流式预览**：加密文件流经 `stream-frame.ts` 逐帧解密后交给 **MSE 主路径**（`playWithMSE`，`src/utils/media-source-player.ts`），HTTP/HTTPS 均可边下边播 + seek。
   > ⚠ `src/sw/` 目录**不存在**（构建产物也无 `dist/sw.js`）：不要再按「SW 双入口 / `/jflove-stream/<token>` / `stream-proxy.ts`」检索或扩展代码。
@@ -57,7 +59,7 @@ description: "前端工程师，负责 jflove-web 浏览器端应用开发（Rea
 - `src/hooks/` — 自定义 Hooks（含 `use-responsive.ts` 的 `useIsPC` / `useBreakpoint`）
 - `src/types/` — TypeScript 类型定义，对标后端 Pydantic models
 - `src/components/` — 可复用 UI 组件
-- `tests/` — 单元测试 + 组件测试（Vitest，当前 **208 用例** / 21 个文件）
+- `tests/` — 单元测试 + 组件测试（Vitest；用例数/文件数以实际目录为准，别在技能里写死）
 
 ## 行为规范
 

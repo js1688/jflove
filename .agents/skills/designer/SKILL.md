@@ -88,7 +88,9 @@ description: "系统架构师，根据需求文档输出系统架构、数据库
 - **API 定义必须完整列出每个响应字段名和类型**，避免多端开发时出现 `expires_in`/`expires_at` 字段名不一致的歧义。响应示例必须包含真实字段名。
 - **新接口设计必须标注**（与后端 v1.3.0+ 实际能力对齐）：
   - 是否在明文白名单（仅 `/health`、`/api/v1/auth/key-exchange`、`/api/v1/auth/admin-exists`）
-  - 加密信封策略：普通 JSON 走 `decrypt_request_body` + `encrypt_response`；GET 只读接口说明是否走 URL query 信封（Web 端浏览器 GET 无法携带 body）
+  - 加密信封策略：普通 JSON 走 `decrypt_request_body` + `encrypt_response`；Web 读接口须设计为 `POST + 加密 body + X-JFLove-Read-Method: GET`（**不得再要求把信封放 URL query**；旧 GET+query 仅兼容）
+  - 协议与防重放：写清请求是否带 `_ts`/`_nonce`、空 body 是否 400、`refresh=true` 是否带旧会话密钥 HMAC `proof`；下载是否需要 `meta_frame=true` 首帧加密 meta（响应头不得给 `X-Stream-Total`/`X-File-Version`）
+  - `init-admin` 是否要求一次性**引导口令**（无口令不可用）、docs 是否默认关闭（`JFLOVE_DOCS_ENABLED`）；静态数据是否需 `sealed:`/`JFLV1:` 加密
   - 文件流接口：必须用 `StreamingResponse` + `encrypt_stream_chunk`，禁止 `FileResponse`；标注流帧版本（`X-Encrypted-Stream: v1/v2`）
   - 是否有路径参数 ID，归属校验逻辑（用户资源/磁盘/笔记权限）
 

@@ -72,7 +72,7 @@ venv-linux/bin/uvicorn src.main:app --host 0.0.0.0 --port 8989 --reload        #
 ```
 
 API 文档默认关闭；需要时设 `JFLOVE_DOCS_ENABLED=1` 后再访问 `http://localhost:8989/docs`。
-（v1.11.5：`/docs`、`/redoc`、`/openapi.json` 默认 404，避免未认证暴露接口清单）
+（`/docs`、`/redoc`、`/openapi.json` 默认 404，避免未认证暴露接口清单）
 
 首次初始化管理员需要**一次性引导口令**：未设 `JFLOVE_INIT_ADMIN_TOKEN` 时启动会生成随机口令，
 写入 `jflove-db/init-admin-token.txt`（0600），创建管理员成功后自动失效；三端「创建管理员」页有「引导口令」输入。
@@ -219,8 +219,10 @@ python build.py -m all             # 四端统一入口（缺 docker 时 server/
 
 1. 请求头携带 `X-Session-ID`（通过密钥交换获得）
 2. 请求体为加密格式：`{"nonce": "<Base64>", "ciphertext": "<Base64>"}`
-3. 成功响应同样为加密信封格式
+3. 成功响应同样为加密信封格式（客户端 fail-closed：非白名单非信封 200 一律报「响应解密失败」）
 4. 错误响应统一通过全局异常处理器加密
+5. 请求明文应带 `_ts`（毫秒，±120s）/`_nonce`（16B Base64）防重放；空 body 受保护接口 400；`refresh=true` 的 key-exchange 需旧会话密钥 HMAC `proof`
+6. `/docs` `/redoc` `/openapi.json` 默认关闭；`init-admin` 需一次性引导口令
 
 ### 完整接口文档
 
@@ -269,7 +271,7 @@ python build.py -m all             # 四端统一入口（缺 docker 时 server/
 |------|------|------|
 | `GET /api/v1/virtual-disks/server-dirs` | 管理员 | 列出指定绝对路径下的子目录；用于三端「浏览…」选择器 |
 
-- **请求**（GET query 加密信封）：`token`（管理员 JWT）、`path`（绝对路径，可空 = 从 roots 第一项开始）。
+- **请求**（加密信封；Web 端走 `POST` + 加密 body + 兼容头 `X-JFLove-Read-Method: GET`，旧 GET query 仅兼容）：`token`（管理员 JWT）、`path`（绝对路径，可空 = 从 roots 第一项开始）。
 - **响应**（加密信封）：`path` / `parent` / `dirs`（`[{name, path}]`）/ `roots`（常见起点）/ `truncated` /
   `limit`（v1.8.2：单层目录数量上限，客户端据此渲染提示文案，不再硬编码 2000）。
 - **roots**：POSIX 为 `/`、`/storage`、`/data`、`~`；Windows 为各存在的盘符根 + `~`（去重且只保留真实存在的目录）。
@@ -295,7 +297,7 @@ python build.py -m all             # 四端统一入口（缺 docker 时 server/
 
 - 分片先写入 `UPLOAD_TEMP_DIR`（默认 `jflove-server/build/tmp/upload/`，Docker 部署在容器内），
   `complete` 时才合并并**原子替换**到虚拟磁盘目录 —— 所以上传过程中目标目录里看不到文件是正常的。
-- **v1.11.4：分片静态加密** —— 分片写入磁盘前用服务端主密钥 AES-256-GCM 包裹（文件头 `JFLV1:`，
+- **分片静态加密** —— 分片写入磁盘前用服务端主密钥 AES-256-GCM 包裹（文件头 `JFLV1:`，
   旧的明文分片仍可读），上传临时目录权限 0700；同机同用户只能看到密文（上一版本是明文落盘）。
 - 后台每小时清理一次：
   1. **空闲 24 小时**的上传会话（客户端崩溃 / 强杀后没人续传）连同其临时目录；
@@ -307,9 +309,9 @@ python build.py -m all             # 四端统一入口（缺 docker 时 server/
 
 ---
 
-## 远程连接（SSH）凭据存储（v1.11.4 起）
+## 远程连接（SSH）凭据存储
 
-`ssh_connections` 的 `password` / `private_key` / `passphrase` 三列自 v1.11.4 起
+`ssh_connections` 的 `password` / `private_key` / `passphrase` 三列
 **静态加密入库**：服务层用主密钥（`keyring_crypto.seal_secret`，AES-256-GCM）包装，
 格式 `sealed:<base64>`；接口读取时在服务层解包，列表接口仍只返回 `has_*` 标记。
 升级前的旧明文记录在**首次读取时自动重写为密文**（不丢数据）。
@@ -367,8 +369,8 @@ jflove-server/
   已收分片以磁盘 `.chunk` 实际存在性为准；`init` 按内容指纹（含 `total_chunks`）幂等复用。
 - `complete` 强制新客户端传 `async_mode=true`：立即受理，合并体在独立线程执行，
   客户端轮询 `/upload/progress`；全局合并并发默认 1（可配 0~4），分片并发默认 2（1~8），单分片 ≤1MB。
-- `GET /files/download` 支持 `range_start`（断点续传），响应头 `X-Stream-Offset` /
-  `X-Stream-Total` / `X-File-Version`；服务端不保存下载临时文件。
+- `GET /files/download` 支持 `range_start`（断点续传），响应头只给 `X-Stream-Offset`；
+  `X-Stream-Total` / `X-File-Version` 已移除，客户端请求 `meta_frame=true` 时首帧为加密 JSON meta（`file_size` / `range_start` / `version`）；服务端不保存下载临时文件。
 - 临时目录统一：进程级 `build/tmp`，磁盘级 `<磁盘根>/.jflove-tmp/`（`offline/`、`repair/`）；
   旧 `.jflove-download` / `.jflove-repair` 启动迁移；合并临时文件仍在目标目录（原子替换例外）。
 - 文件列表/对账不返回 `.` 开头条目；程序保留隐藏目录禁止通过文件管理接口访问。

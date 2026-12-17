@@ -264,7 +264,12 @@ docker run -d --name jflove-web -p 8080:80 --restart=always \
 - **JWT 鉴权**：ES256 签名，通过加密 Body 传递，不走明文 `Authorization` 头
 - **文件流加密**：下载/预览按 64 KB 分片独立加密，每帧 `[4B 长度][12B nonce][密文+16B tag]`
 - **错误响应加密**：全局异常处理器（HTTPException / StarletteHTTPException / RequestValidationError / Exception 兜底）统一加密错误 detail
-- **URL 不携带业务参数**：桌面端/移动端所有业务参数在加密 body 中传递；Web 端因浏览器禁止 GET 携带 body，只读接口将加密信封放入 URL query（`?nonce=...&ciphertext=...`），**query 中仅含密文，不含任何明文业务参数**，防止 URL 泄漏
+- **URL 不携带业务参数**：桌面端/移动端所有业务参数在加密 body 中传递；Web 端只读接口为 **`POST` + 加密 body**（带兼容头 `X-JFLove-Read-Method: GET`），不再把加密信封放进 URL query（旧 `GET ?nonce=...&ciphertext=...` 仅过渡期兼容），防止 URL/代理日志泄漏
+- **客户端 fail-closed**：除三条明文白名单外，三端收到的成功响应必须是可解开的加密信封，否则报「响应解密失败」（不展示中间人伪造的数据/明文 detail）
+- **请求防重放**：请求明文带 `_ts`（毫秒，±120s）/`_nonce`（16B Base64），服务端去重；重复/过期 400；空 body 受保护接口 400；`refresh=true` 需旧会话密钥 HMAC `proof`
+- **接口清单与初始化管理**：`/docs` `/redoc` `/openapi.json` 默认 404（`JFLOVE_DOCS_ENABLED=1` 才开）；首次 `init-admin` 需一次性引导口令（`JFLOVE_INIT_ADMIN_TOKEN` 或服务端数据目录 `init-admin-token.txt`，0600，成功后失效）
+- **下载元数据**：响应头不再返回 `X-Stream-Total`/`X-File-Version`，客户端请求 `meta_frame=true` 时由加密流首帧 JSON meta 下发
+- **同机静态加密**：服务端 SSH 凭据 `sealed:` 密文入库、上传临时分片 `JFLV1:` 密文（目录 0700）；桌面端 keyring 优先（Windows 打包需 `pywin32-ctypes` 随包），旧 `.local-dek` 迁移 keyring（DEK 冲突拒绝迁移），`JFLOVE_REQUIRE_KEYRING=1` 拒绝降级；镜像不含 `*.pem` / 引导口令
 
 ### 🔑 标准认证体系
 
@@ -292,6 +297,8 @@ docker run -d --name jflove-web -p 8080:80 --restart=always \
 - **移动端**：令牌直接存 Android Keystore（`flutter_secure_storage`）
 - **效果**：直接读磁盘/浏览器存储只能拿到密文，**看不到明文令牌**
 - **边界说明**：该方案防的是"静态读取磁盘"，**不能**防御进程内存读取（注入 / ptrace）或 XSS —— 这类威胁需要操作系统/浏览器层防护，任何纯软件方案都无法兜底
+- **Web 端边界（如实说明）**：DEK 与密文同在一个浏览器 profile（本地存储），**整份 profile 被拷贝后离线可解**；安全状态页与注释已如实标注，不能宣称「挡住翻 profile」
+- **主动 MITM 与内存**：不引入服务端长期身份认证/公钥固定，能改握手者仍可解出明文；`session_key`/JWT 在进程内存中为明文 —— 两者均为已接受威胁模型/结构性风险
 - **密钥库不可用时仍加密**：无图形会话的 Linux 等场景下**不降级为明文**，而是把 DEK 落到 `storage/.local-dek`（权限 `0600`）继续加密；界面「设置 → 本地存储加密」会显示当前密钥来源
 - **老数据迁移**：启动时自动把历史明文文件就地转成密文信封
 - **可自查**：`scripts/verify/check_local_encryption.py` 扫描存储目录，发现任何明文凭据即**非 0 退出**（`--self-test` 反向验证脚本本身不会假通过）

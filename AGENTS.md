@@ -782,7 +782,13 @@ Step 5：发布（devops）
    - `StarletteHTTPException`（路由 404 / 方法 405 等 starlette 自抛的）
    - `RequestValidationError`（Pydantic 422）
    - `Exception`（兜底，统一包成 500「服务器内部错误」）
-4. URL 上**不允许**携带任何业务参数值。GET 请求体也走加密 JSON（`requests.get(url, json=payload)`）。
+4. URL 上**不允许**携带任何业务参数值。GET 请求体也走加密 JSON（`requests.get(url, json=payload)`）。Web 只读接口改 `POST`+加密 body + 兼容头 `X-JFLove-Read-Method: GET`（**禁止再放 URL query**）；下载头不返回 `X-Stream-Total`/`X-File-Version`，改 `meta_frame=true` 首帧加密 meta。
+- **fail-closed**：三端按请求路径判明文白名单（仅第 1 条三条）；非白名单 200 必须是可解信封，否则报「响应解密失败」，不得当业务数据；非白名单明文 detail 不展示。
+- **防重放**：请求明文注入 `_ts`（ms，±120s）/`_nonce`（16B Base64）；服务端按 `(session_id,_nonce)` 与完整信封去重，重复/过期 400；旧客户端仅完整信封去重。
+- **空 body / refresh**：受保护接口空 body 400；`refresh=true` 须带旧会话密钥 HMAC `proof`，无证明 400 且旧会话保留。
+- **docs / init-admin**：`/docs` `/redoc` `/openapi.json` 默认 404（`JFLOVE_DOCS_ENABLED=1` 才开）；`init-admin` 需一次性引导口令（env 或数据目录 `init-admin-token.txt` 0600），无/错 403，成功后失效；口令与 `*.pem` 不入镜像。
+- **本机静态加密**：SSH 凭据 `sealed:`、上传分片 `JFLV1:`（目录 0700）；桌面 DEK 优先 keyring（Windows 需 `pywin32-ctypes`），不可用才 `storage/.local-dek`（0600），`JFLOVE_REQUIRE_KEYRING=1` 拒绝降级；旧 `.local-dek` 迁移 keyring，DEK 冲突拒迁。
+- **边界如实**：Web DEK 与密文同 profile（可离线解）只标注；主动 MITM 无身份认证、进程内存明文属已接受风险。
 
 ### 9.2 密钥交换（保持现状）
 
@@ -825,14 +831,14 @@ Step 5：发布（devops）
 | 角色 | 安全相关额外约束 |
 | ---- | ---------------- |
 | product | 不在需求文案中要求"在 URL 中显示文件名"、"明文传输文件以提升性能"等违反本节的写法 |
-| designer | 设计新接口时必须显式标注：是否在明文白名单、是否有路径参数、归属校验逻辑、加密信封策略 |
-| backend | 新增 controller 必须用 `decrypt_request_body` + `encrypt_response`；新增文件流接口必须用 `StreamingResponse + encrypt_stream_chunk` |
+| designer | 设计新接口必须标注：是否在明文白名单、是否有路径参数、归属校验逻辑、加密信封策略；写清是否需 `_ts/_nonce`、refresh `proof`、`meta_frame` 与 `init-admin` 引导口令（见 §9.1） |
+| backend | 新增 controller 必须用 `decrypt_request_body` + `encrypt_response`；文件流用 `StreamingResponse + encrypt_stream_chunk`；维持重放/空 body/refresh `proof`、docs 默认关、`init-admin` 口令、SSH/分片静态加密 |
 | cross-platform-desktop | 所有 HTTP 调用走 `http_client`；流式响应通过 `parse_stream_frame` 解密；不引入任何加密相关的硬编码常量。**Web UI 迁移后新增**：渲染层（JS）**无网络出口**，一切与后端的通信只经 `src/bridge/bridge.py` 的白名单桥（`api.request` 有路径白名单，并拒绝 `SESSION_MANAGED_PATHS`）；**文件字节与密钥严禁进入渲染层** —— 上传/下载/预览都在 Python 侧完成，媒体由 `StreamProxy` 解密后交给 **OS 解码器**（`QMediaPlayer` / Qt 图像解码），渲染层只拿到本地 URL 或本地文件路径 |
 | cross-platform-mobile | 所有 HTTP 调用走 `http_service.dart`；流式响应通过 `stream_frame.dart` 帧解析器解密；不引入任何加密相关的硬编码常量；session_key 与 JWT 严禁出现在调试日志 |
 | web-frontend | 所有 HTTP 调用走 `http-client.ts`；流式响应通过 `stream-frame.ts` 帧解析器解密；加密使用 `@noble/ciphers`（ChaCha20） + Web Crypto API（X25519 ECDH + HKDF），禁止引入其他加密库；session_key 与 JWT 严禁出现在 console.log / DOM 属性 |
-| code-review | 把本节当成硬规则逐条核查，发现违反一律标记**严重**；重点核查"路径参数路由是否能用伪造 ID 绕过权限" |
-| testing | 必测三类用例：① 加密信封往返；② 路径参数权限绕过（伪造他人 user_id / upload_id 应得 403）；③ 文件下载流可被客户端正确解密、篡改后认证失败 |
-| devops | 打包前确认 `_PLAIN_PATHS` 白名单未被扩大；版本发布记录中记录加密协议版本（当前 `X-Encrypted-Stream: v1`）；Web 端 Docker 镜像构建时确保 nginx.conf 中 SPA fallback 配置正确 |
+| code-review | 把本节当硬规则逐条核查，违反标记**严重**；重点查路径参数越权、fail-closed 是否按路径判、重放/空 body/refresh `proof`/docs/口令/下载 meta/静态加密 |
+| testing | 必测：① 信封往返；② 路径参数越权；③ 文件流解密/篡改拒绝；④ 非信封 200 fail-closed（注入不显示伪造数据）；⑤ 重放/空 body/无证明 refresh 400；⑥ docs 404、无口令 init-admin 403；⑦ 下载头无总量、meta 帧可解 |
+| devops | 打包前确认 `_PLAIN_PATHS` 未扩大、`_session_store` 仍内存字典、docs 默认关闭、keyring 随产物、密钥/口令不入镜像；发布记录写加密协议版本（`X-Encrypted-Stream: v1/v2`）；Web 镜像 nginx SPA fallback 正确 |
 
 ### 9.7 引入新 API / 新功能时的安全清单（自查）
 
@@ -846,6 +852,8 @@ Step 5：发布（devops）
 - [ ] 响应头是否含敏感元数据（filename、用户名等）？必须移除
 - [ ] 是否在日志中明文记录了用户内容？必须截断或哈希
 - [ ] 是否新增长期密钥 / 静态盐 / 写死对称密钥？严禁，除非用户明确批准
+- [ ] 请求是否注入 `_ts`/`_nonce`？空 body 是否拒绝？refresh 是否校验旧会话 `proof`？
+- [ ] `init-admin`/docs 是否加口令与默认关闭？是否引入静态明文（SSH 凭据 / 分片）？
 
 ## 10. 官网（website，独立模块）
 

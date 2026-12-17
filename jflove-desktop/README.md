@@ -638,7 +638,7 @@ jflove-desktop/
 
 会话密钥仅保存在内存中，程序重启后需重新进行密钥交换。
 
-v1.11.4 起客户端 **fail-closed**：`http_client` 按**请求路径**判断明文白名单
+客户端 **fail-closed**：`http_client` 按**请求路径**判断明文白名单
 （仅 `/health`、`/api/v1/auth/key-exchange`、`/api/v1/auth/admin-exists`）；
 其余接口的成功响应必须是可解开的信封，否则抛 `ApiError(502, "响应解密失败…")`，
 非白名单路径的明文错误 detail 也不展示（防中间人注入伪造数据）。
@@ -651,12 +651,12 @@ v1.11.4 起客户端 **fail-closed**：`http_client` 按**请求路径**判断�
 
 - **本地存储全量加密**：`storage/**/*.json` 配置统一经 `src/utils/local_crypto.py` 读写，
   以 AES-256-GCM 信封落盘（`{"v":1,"nonce":...,"ciphertext":...}`，敏感文件权限 0600）。
-  工作区与排除项：`storage/scratch/**`（草稿，v1.6 需求明确明文 + 清空入口）、
+  工作区与排除项：`storage/scratch/**`（草稿，v1.6 需求明确明文；设置页有「草稿（明文）」说明与「清空全部草稿」入口）、
   `storage/jflove-local.db`（SQLite 索引）、`*.migrated` 标记。
 - **密钥来源**：优先操作系统密钥库（`keyring`：DPAPI / Keychain / Secret Service）；
   不可用时用 `storage/.local-dek`（0600）兜底 —— **仍然加密，不退化明文**。
   解密时依次尝试 keyring 与本地密钥文件（兼容历史数据与换机恢复）。
-- **v1.11.4 Windows keyring 打包修复**：`requirements.txt` 显式声明
+- **Windows keyring 打包修复**：`requirements.txt` 显式声明
   `pywin32-ctypes`（Windows 后端），`build.py` 收集 `keyring` 子模块与数据，
   并在产物里断言 `_internal/keyring/backends/Windows.py` / `win32ctypes` 存在
   （上一版全新安装只带 dist-info，写不进凭据管理器 → 静默落 `.local-dek`）。

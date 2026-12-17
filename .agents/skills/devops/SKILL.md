@@ -98,7 +98,7 @@ description: "运维工程师，负责构建、打包、部署、发布与生产
     - app     → APK `build/app/outputs/flutter-apk/app-debug.apk` + `app-release.apk`（**两个 APK 都必须真机安装验证**）
     - web     → Docker 镜像 `jflove-web:<version>`（可选 `--save` 导出 tar）
 - **版本号单一来源（强制）**：唯一真相是仓库根 `version.json`，**完整清单见 `AGENTS.md §8.1`**
-  （以 `scripts/sync_version.py::POSITIONS` 为准，当前 9 处）。devops 侧只负责**核对**：
+  （以 `scripts/sync_version.py::POSITIONS` 为准，当前 12 处）。devops 侧只负责**核对**：
   `python scripts/sync_version.py --check`（不一致非 0 退出）；改版本只改 `version.json` + 跑同步脚本。
   移动端 versionCode `+<code>` 由版本号派生（`major*1e6+minor*1e3+patch`），不允许单独维护。
   三个模块 `build.py`（server / web / desktop）在构建前会校验模块内版本号，不一致直接中止；
@@ -139,7 +139,7 @@ description: "运维工程师，负责构建、打包、部署、发布与生产
 > 触发线上构建的唯一方式是用 `git push` 推送 `v*` tag；GitHub 网页「Create release」自动生成的 tag **不会**触发 `on: push: tags`，必须手动 `git push origin <tag>`。
 
 ```bash
-# 1. 版本号定稿并同步（同步后的 9 处版本号文件要随发布一起提交）
+# 1. 版本号定稿并同步（同步后的 12 处版本号文件要随发布一起提交）
 python scripts/sync_version.py --check   # 先确认一致，不一致先同步
 
 # 2. 提交并推送 main（先推 main，再推 tag，顺序不可颠倒）
@@ -159,7 +159,7 @@ git push origin v<version>
 **硬约束**：
 - **顺序不可颠倒**：必须先 `push origin main`，再 `git tag` + `push tag`（tag 要指向已上远程的 commit）。
 - **tag 名 = `v` + `version.json` 版本号**，去掉 `v` 后必须与 `version.json` 严格相等，否则 CI 版本校验直接 fail。
-- 打 tag 前 `python scripts/sync_version.py --check` 必须通过；改了版本号却没同步 `POSITIONS` 里的全部位置（当前 9 处），CI 照样挂。
+- 打 tag 前 `python scripts/sync_version.py --check` 必须通过；改了版本号却没同步 `POSITIONS` 里的全部位置（当前 12 处），CI 照样挂。
 - 命令中的 `<version>` 替换为实际版本号（如 `1.4.2`）。
 - commit message 统一用约定式：`chore: 发布 v<version>`。
 
@@ -292,7 +292,7 @@ python scripts/check_db_schema.py --align
     - **Web 端**：`docker run -p 8080:80 jflove-web:<version>` → 浏览器访问 → 登录页渲染 → SPA 路由 fallback 正常 → **设置页「关于」显示版本号 = <version>**
     - **桌面端**：**装安装包再验**（`JFLove-<version>-win64-setup.exe` 双击 / Linux `sudo dnf install ./jflove-desktop-<version>-1.fc<N>.x86_64.rpm`）→ 从开始菜单/应用菜单启动 → 窗口标题/关于对话框显示版本号 = <version>；便携 zip 与 onedir 目录仅作旁证，**不以它们作为交付形态**
       （若本机无 Inno Setup：`build.py` 只降级出 zip 并打印指引 —— 这是**降级**，不是标准产物）
-    - **服务端**：访问 `/docs` 或 `/health` 确认版本号 = <version>
+    - **服务端**：访问 `/health` 确认服务可用；`/docs` 已默认 404，需设 `JFLOVE_DOCS_ENABLED=1` 才能看版本，或核对 Docker 镜像 `LABEL version` = <version>
     - **移动端**：debug 和 release 两个 APK 都必须在真机安装并完成：启动 → 登录 → 文件浏览 → 笔记编辑 → 「关于」显示版本号 = <version>
 8. 输出 `文档记录/版本发布记录/<版本号>.md`
 9. **分叉收尾**：按「发布方式分叉」的选择——选「发布到 Git 仓库」则执行上方「Git 发布操作序列」，并把 `文档记录/版本发布记录/<版本号>.md` 与根 `README.md` 一并提交。打 tag 后 CI 会通过 `release.yml` 自动创建 **Draft Release**（正文含 GHCR 拉取/运行命令 + 各端产物下载说明），desktop/app 产物自动挂为 Assets；devops 需在 Releases 页 review 草稿无误后点 **Publish** 正式发布。选「仅限本地构建与发布」则到此为止，不碰 git。
@@ -411,7 +411,7 @@ scripts/verify/windows_vm_e2e.sh --keep
 
 ## 安全宪法
 
-详见 `AGENTS.md §9`。你的角色约束见 §9.6 表格 `devops` 行。发布前额外检查 `_PLAIN_PATHS` 白名单未扩大、`_session_store` 仍为内存字典。
+详见 `AGENTS.md §9`。你的角色约束见 §9.6 表格 `devops` 行。发布前额外检查：`_PLAIN_PATHS` 白名单未扩大、`_session_store` 仍为内存字典；`/docs` 默认关闭、`init-admin` 引导口令与 `*.pem` 不入镜像；Windows 桌面产物 keyring 随包（`assert_keyring_bundled`）；下载响应头无 `X-Stream-Total`/`X-File-Version`；桌面/移动/Web 的 fail-closed 注入复验不出现伪造数据。
 
 
 ## 实机验证（强制）

@@ -179,7 +179,7 @@ jflove-app/
 
 三端（服务端/桌面端/移动端）加密互通已验证通过（`flutter test`）。
 
-v1.11.4 起：客户端 **fail-closed** —— 仅 `/health`、`/api/v1/auth/key-exchange`、
+客户端 **fail-closed** —— 仅 `/health`、`/api/v1/auth/key-exchange`、
 `/api/v1/auth/admin-exists` 三条明文白名单允许非信封响应；其余接口收到「非信封 200」
 抛 `AppException(500, "响应解密失败")`（防中间人注入伪造磁盘/数据），非白名单的明文
 错误 detail 也不展示。请求明文自动注入 `_ts`（毫秒）/`_nonce`（16 字节 Base64）；

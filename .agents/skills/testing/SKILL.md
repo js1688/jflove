@@ -19,7 +19,7 @@ description: "测试工程师，负责编写并维护自动化测试，输出测
   `jflove-desktop/ui/tests/` 也**不存在** ⇒ 桌面端界面回归目前靠 `npm run lint && npm run build`
   + 人工/真机冒烟，**不要**再写"用 `QtTest` 测桌面端页面"的用例。
 - 风格检查：flake8（后端/桌面端）；`dart analyze lib/`（移动端，必须零错误）；ESLint（Web 端，零警告）；`jflove-desktop/ui` 的 ESLint（`npm run lint`）
-- 模块目录：`jflove-server/tests/`、`jflove-desktop/tests/`、`jflove-app/test/`（当前无 integration_test 目录）、`jflove-web/tests/`（21 个文件 / 208 用例）
+- 模块目录：`jflove-server/tests/`、`jflove-desktop/tests/`、`jflove-app/test/`（当前无 integration_test 目录）、`jflove-web/tests/`（用例数以实际目录为准）
 - 覆盖率目标：核心业务逻辑 ≥ 90%
 - 命名与编码规范：见 `AGENTS.md §4`；禁止越界规则：见 `AGENTS.md §1`
 
@@ -188,13 +188,17 @@ description: "测试工程师，负责编写并维护自动化测试，输出测
 
 ### 安全测试硬约束（不可降级）
 
-每次测试任务**必须**跑完以下 5 类安全用例，缺失或失败则报告判为不完整：
+每次测试任务**必须**跑完以下安全用例，缺失或失败则报告判为不完整：
 
 1. **加密信封往返**：密钥交换 → session_key 加密请求 → 响应可解密 → 字段符合预期
 2. **路径参数权限绕过**：用户 A 建资源 → 用户 B 用 A 的 ID 操作 → 403；普通用户调 admin 接口 → 403
-3. **文件流端到端**：上传含二进制/中文的文件 → 下载帧解密 → 字节一致；篡改帧 → InvalidTag 拒绝
+3. **文件流端到端**：上传含二进制/中文的文件 → 下载帧解密 → 字节一致；篡改帧 → InvalidTag 拒绝；**下载响应头无 `X-Stream-Total`/`X-File-Version`、`meta_frame=true` 首帧 meta 可解**
 4. **错误响应加密**：404/405/422/401/400 响应必须是加密信封，解密后 detail 为正确错误描述
 5. **白名单边界**：除 `/health`、`/key-exchange`、`/admin-exists` 外所有 `/api/v1/*` 响应必加密
+6. **响应 fail-closed（四端）**：注入“非信封 200 伪造磁盘/数据”时界面不得展示伪造内容，应显示“响应解密失败/被篡改”
+7. **重放 / 空 body / refresh**：同一信封重放第二次 400；空 body 受保护接口 400 且旧会话保留；无证明 refresh 400 且旧会话保留；带 `_ts`/`_nonce` 正常请求通过
+8. **接口清单与引导口令**：`/docs` `/redoc` `/openapi.json` 404；无/错口令 `init-admin` 403、成功后失效
+9. **静态加密**：SSH 凭据列为 `sealed:`、上传分片为 `JFLV1:` 密文；镜像不含 `*.pem`/引导口令；Windows 全新安装无 `.local-dek`
 
 安全用例放 `tests/test_security_*.py`，测试报告须声明运行结果并回答「本次是否破坏 §9？」
 

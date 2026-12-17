@@ -36,7 +36,7 @@ description: "技能自成长执行体：把复盘收件箱 triage 成可判定�
 ## 3. 输入（必须全读）
 
 1. `.agents/skills/lessons/INBOX.md` —— 只处理「状态 = open」的行。
-2. `.agents/skills/lessons/LESSONS.md` —— 已有序号（当前最大 **L58**，新条目从 **L59** 起，**禁止重排号**）。
+2. `.agents/skills/lessons/LESSONS.md` —— 已有序号（**以文件实际最大编号为准**，新条目取最大号 + 1，**禁止重排号**）。
 3. 上一期报告 `文档记录/技能复盘/<上月>.md` —— 用于「上期落实」；不存在时在报告首行写 `[FAIL] 上期报告缺失`。
 4. 门禁脚本 `scripts/check_skills.py`、`scripts/check_retro.py` —— 它们定义"什么叫合格"。
 
@@ -233,7 +233,7 @@ jflove-server/venv-linux/bin/python scripts/check_skills.py   # 错误数不得�
 输入：
 1) `.agents/skills/lessons/INBOX.md`
 2) 上一期报告 `文档记录/技能复盘/<上月 YYYY-MM>.md`（不存在 → 报告首行写 `[FAIL] 上期报告缺失`）
-3) `.agents/skills/lessons/LESSONS.md`（新条目从 L59 起，禁止重排号）
+3) `.agents/skills/lessons/LESSONS.md`（新条目取实际最大号 + 1，禁止重排号）
 4) `scripts/check_skills.py`、`scripts/check_retro.py` 的现有判据
 
 可自动修改（≤ 1 个文件/次）：`.agents/skills/<角色>/SKILL.md`（不含 skills-self-growth 自身）、`.agents/skills/lessons/LESSONS.md`（只追加）、`.agents/skills/lessons/INBOX.md`（状态列）、`文档记录/技能复盘/*.md`

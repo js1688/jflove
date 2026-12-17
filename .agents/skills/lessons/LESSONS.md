@@ -935,3 +935,39 @@ description: 跨角色通用经验库（踩坑记录 + 强制自查）。任何�
   ```
 - **依据**：`文档记录/代码审查报告/v1.11.0.md` §1~§2 与附录 A/B；
   `INBOX.md` 2026-12-01 的第 3、4 条。
+
+### L61. 「验过了」≠「验对了」：五类假通过要这样堵
+
+- **加密/迁移/换密钥**：必须两阶段（预检 → 执行 → 失败回滚）；验收必须覆盖「第二阶段失败后原数据仍可解」。
+  「是否加密/可解」不能只看信封结构，必须**真解密**；区分「没有密钥」与「读不到密钥」——后者必须报错，
+  不得自动生成新钥（`INBOX.md` 2026-12-07 条）。
+- **密钥读取路径只读**：读方法永不创建密钥，首次创建只能走显式入口且条件同时满足；
+  同一判决点连续两轮修复都产生反向回归 ⇒ 第三轮停止打补丁，删除不可逆写能力或移出发布面
+  （`INBOX.md` 2026-12-08 密钥管理条）。
+- **隔离数据目录 ≠ 隔离密钥**：keyring / DPAPI / Keychain 是用户级全局存储；本地加密实机复验前，
+  除隔离 `XDG_DATA_HOME` 外必须同时清/隔离条目，否则旧 storage 与新钥混用会得到假失败/假成功
+  （`INBOX.md` 2026-12-08 桌面实机复验条）。
+- **fail-closed 用例用真实触发**：`os.walk` 默认静默跳过 `PermissionError`；只有真实 `chmod 000` /
+  满盘 / 占用才能证明防护分支可达，monkeypatch 注入异常只证明分支存在，不证明会被触发
+  （`INBOX.md` 2026-12-08 首启闸门条）。
+- **Windows 靶机 CDP**：先判网络模式——桥接/system 才直连客机端口；session/user(SLIRP) 必须
+  hostfwd `127.0.0.1:9223→客机:9223`（客机 portproxy 9222）；`schtasks /run` 拉起 GUI 要轮询进程+端口；
+  e2e 报错先判「产品 vs 脚本/环境」（`INBOX.md` 2026-12-08 Windows VM e2e 条）。
+
+### L62. 安全协议加固后，技能/README 的"当前判据"必须同版更新
+
+- **现象**：客户端安全加固（响应 fail-closed、请求防重放、Web 读接口改 POST、下载头移除大小、docs 默认关闭、init-admin 引导口令、keyring/静态加密）落地后，角色技能与 README 仍写着旧口径（"Web 只读接口把信封放 URL query""下载响应头带 `X-Stream-Total`""`/docs` 可查版本"）。后来者按技能写就会**写出刚被禁的写法**，或按旧文档下结论。
+- **正确的当前口径（以代码为准，改前先 grep 复核）**：
+  - 客户端按**请求路径**判明文白名单（仅 3 条），非白名单非信封 200 → fail-closed（不得展示伪造数据/明文 detail）。
+  - 请求明文注入 `_ts`（ms，±120s）/`_nonce`（16B Base64），服务端按 `(session_id,_nonce)` 与完整信封去重；空 body 受保护接口 400；`refresh=true` 需旧会话密钥 HMAC `proof`。
+  - Web 只读/流式请求一律 `POST + 加密 body`（兼容头 `X-JFLove-Read-Method: GET`）；**禁止再放 URL query**。
+  - 下载响应头无 `X-Stream-Total`/`X-File-Version`，`meta_frame=true` 首帧加密 JSON meta。
+  - `/docs` `/redoc` `/openapi.json` 默认 404（`JFLOVE_DOCS_ENABLED=1` 才开）；`init-admin` 需一次性引导口令，成功后失效。
+  - SSH 凭据 `sealed:`、上传分片 `JFLV1:`；桌面 keyring 优先（Windows 需 `pywin32-ctypes` 随包），`.local-dek` 仅兜底，`JFLOVE_REQUIRE_KEYRING=1` 拒绝降级；旧 `.local-dek` 迁移遇 DEK 冲突拒绝。
+- **判据**：安全加固收尾必须 grep 全仓旧判据并逐条改（技能/AGENTS/README/验证标准/门禁脚本）：
+  ```bash
+  grep -rn "URL query\|?nonce=\|X-Stream-Total\|X-File-Version\|GET query 加密信封\|/docs.*版本" \
+    AGENTS.md .agents/skills README.md jflove-*/README.md 文档记录/验证标准.md
+  grep -rn "fail-closed\|_ts\|_nonce\|init-admin\|keyring" .agents/skills/*/SKILL.md AGENTS.md
+  ```
+  规则"存两处必然漂移"：权威判据只写一次（`AGENTS.md §9`），技能写"怎么做/怎么判"，README 写模块事实；旧口径删掉，别保留"以前是"的叙述。

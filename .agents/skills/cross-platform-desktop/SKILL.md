@@ -202,6 +202,11 @@ scripts/verify/windows_vm_e2e.sh --skip-install --keep
 ## 安全宪法
 
 详见 `AGENTS.md §9`。你的角色约束见 §9.6 表格 `cross-platform-desktop` 行。
+- **响应 fail-closed**：`http_client` 按请求路径判明文白名单（仅 `/health`、`/api/v1/auth/key-exchange`、`/api/v1/auth/admin-exists`）；非白名单 200 非可解信封 → `ApiError(502, "响应解密失败…")`，不展示明文 detail（防中间人注入伪造磁盘/数据）。
+- **请求重放**：请求明文自动注入 `_ts`/`_nonce`；邮箱/流式等所有加密请求都要带；`refresh_key_exchange` 必须带旧 `X-Session-ID` 与旧会话密钥 HMAC `proof`。
+- **下载**：请求加密 body 带 `meta_frame=true`，首帧为加密 JSON meta（`file_size`/`version`）；响应头不再有 `X-Stream-Total`/`X-File-Version`（旧服务端回退响应头）。
+- **本地密钥**：DEK 优先 keyring（Windows 后端 `pywin32-ctypes` 必须随包，`build.py::assert_keyring_bundled` 查源码或 PYZ 模块清单）；keyring 不可用才落 `storage/.local-dek`（0600）；`JFLOVE_REQUIRE_KEYRING=1` 拒绝降级；启动迁移旧 `.local-dek` 到 keyring，读回不一致或 keyring 已存在不同 DEK 时拒绝迁移（`keyring-mismatch`）保留两边；**读密钥路径只读，不能读失败就生成新钥**。
+- **初始化管理员**：登录页/创建管理员页传一次性引导口令（服务端启动日志或 `init-admin-token.txt`）；`/docs` 默认 404。
 
 ## 实机验证入口（强制）
 

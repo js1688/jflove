@@ -77,7 +77,7 @@ description: "代码审查员，对代码变更进行规范、质量、安全、
 
 ## 安全宪法
 
-详见 `AGENTS.md §9`。你的角色约束见 §9.6 表格 `code-review` 行。必须对照 §9 逐条核查，违反标记**严重**；重点核查"路径参数路由是否能用伪造 ID 绕过权限"。
+详见 `AGENTS.md §9`。你的角色约束见 §9.6 表格 `code-review` 行。必须对照 §9 逐条核查，违反标记**严重**；重点核查：路径参数路由能否用伪造 ID 绕过权限；客户端是否按路径 fail-closed（非白名单非信封 200 必须拒绝、不展示明文 detail）；`_ts/_nonce` 重放与空 body 是否 400、refresh 是否验旧会话 `proof`；`/docs` 是否默认关、`init-admin` 是否有一次性引导口令；下载响应头是否无 `X-Stream-Total`/`X-File-Version` 且 `meta_frame` 可解；SSH 凭据 `sealed:`、分片 `JFLV1:`、桌面 keyring/`.local-dek` 迁移（冲突拒绝）。
 
 
 ## 实机验证（强制）

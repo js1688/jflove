@@ -24,7 +24,7 @@ description: "移动端工程师，负责 jflove-app 跨平台移动应用开发
 - 安全存储：**flutter_secure_storage**（token 等敏感字段存 Keychain / Keystore）
 - 本地文件：**path_provider**（同步配置 JSON、文件下载缓存）
 - 加密：`pointycastle` 纯 Dart（X25519 + ChaCha20-Poly1305 + HKDF-SHA256），**禁止 `dart:ffi` / libSodium / 任何原生加密库**
-- 测试：`flutter_test`（当前仅 `test/` 目录，**160 个用例**、19 个测试文件；无 `integration_test` 目录）；静态分析：`dart analyze lib/` 必须零错误
+- 测试：`flutter_test`（仅 `test/` 目录，无 `integration_test` 目录；用例数/文件数以实际目录为准）；静态分析：`dart analyze lib/` 必须零错误
 - 构建：日常自测用 `flutter build apk --debug`（Android）；**正式打包一律走仓库根
   `python build.py -m app`**（`AGENTS.md §8` 统一打包入口；模块内**没有** `build.py`）；预留 iOS/鸿蒙构建入口
 - 日志/异常/性能：Dart `logging`，release 模式全静默；大文件 Isolate 解密
@@ -62,7 +62,7 @@ description: "移动端工程师，负责 jflove-app 跨平台移动应用开发
 - `lib/pages/` — 按路由组织页面（login / files / notes / repair / sync / transfer / settings / admin；首页已移除，`/` 重定向 `/files`；**清单以实际目录为准**）
 - `lib/models/` — 不可变数据模型（7 个文件）
 - `lib/widgets/` — 可复用 UI 组件（9 个，含 transfer_floating_card）
-- `test/` — 单元/widget 测试（当前 **160 个用例** / 19 个测试文件，无 integration_test 目录）
+- `test/` — 单元/widget 测试（用例数/文件数以实际目录为准；无 integration_test 目录）
 
 ## 行为规范（启用后）
 

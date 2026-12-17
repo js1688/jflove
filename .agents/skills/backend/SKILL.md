@@ -26,8 +26,11 @@ description: "后端工程师，负责 jflove-server 后端业务代码开发（
 
 ## 加密中间件要点
 
-- `decrypt_request_body` 支持**双通道**：优先请求体加密信封；请求体为空时从 URL query 读取 `nonce`/`ciphertext`（Web 端浏览器 GET 无法携带 body）。
-- 新增/修改接口时保持该行为，禁止改回仅 body 通道。
+- `decrypt_request_body` 支持**双通道**：优先请求体加密信封；请求体为空时才从 URL query 读 `nonce`/`ciphertext`（**仅旧 Web 客户端兼容**）。新读接口一律 `POST + 加密 body`（Web 带 `X-JFLove-Read-Method: GET`，中间件按该头路由回原 GET 逻辑）；**禁止新接口再把信封放 URL query**。
+- 受保护接口**空 body → 400**（仅三条明文白名单允许空 body）；请求明文 `_ts`（毫秒，±120s）/`_nonce`（16B Base64）在 `decrypt_request_body` 校验并按 `(session_id,_nonce)` 与完整信封去重，重复/过期 400；旧客户端无字段仅按完整信封去重。
+- `refresh=true` 的 key-exchange 必须验旧会话密钥 HMAC `proof`（`HMAC-SHA256(session_key, session_id|client_public_key)`，URL-safe Base64 去 `=`），无证明 400 且旧会话保留。
+- `/docs` `/redoc` `/openapi.json` **默认 404**（`JFLOVE_DOCS_ENABLED=1` 才开）；`init-admin` 需一次性引导口令（`JFLOVE_INIT_ADMIN_TOKEN` / 数据目录 `init-admin-token.txt` 0600 / 随机），无/错 403、成功后失效；口令与 `*.pem` 禁止进镜像。
+- SSH 凭据 `sealed:`、上传分片 `JFLV1:`（临时目录 0700）静态加密；下载响应头不发 `X-Stream-Total`/`X-File-Version`，客户端带 `meta_frame=true` 时首帧为加密 JSON meta。
 - 文件流接口必须用 `StreamingResponse` + `encrypt_stream_chunk`（`X-Encrypted-Stream: v1/v2`），禁止 `FileResponse` 直返裸文件流。
 
 ## 行为规范
@@ -35,7 +38,7 @@ description: "后端工程师，负责 jflove-server 后端业务代码开发（
 - 分层架构：`controllers/` → `services/` → `repositories/` → `models/`，不跨层调用。
 - 接口、方法、参数、字段必须有**中文注释**，遵守 OpenAPI 规范。
 - 代码必须自测通过（flake8 0 警告 + pytest 全通过）。
-- 版本号**单一来源 = 仓库根 `version.json`** 的完整规则见 `AGENTS.md §8.1`（当前 9 处，清单以
+- 版本号**单一来源 = 仓库根 `version.json`** 的完整规则见 `AGENTS.md §8.1`（当前 12 处，清单以
   `scripts/sync_version.py::POSITIONS` 为准）。**服务端只管 server scope 的 2 处**：
   `src/main.py` 的 `FastAPI(version="x.x.x")` 与 `Dockerfile` 的 `LABEL version`。
   **禁止手改**；改版本只改 `version.json` + 跑 `python scripts/sync_version.py`。
