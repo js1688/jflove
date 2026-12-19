@@ -1,5 +1,5 @@
 /**
- * 云盘挂载页（v1.7.0，替代原「同步管理」）
+ * 云盘挂载页（v1.12.0 重设计）
  *
  * 模型：**挂载点** =（远端目录 → 本地目录），两端**自动保持一致**：
  *   - 远端新增 / 修改 / 删除 → 自动落到本地（远端删除会删掉本地缓存）；
@@ -7,13 +7,18 @@
  *   - **本地删除只删本地缓存，绝不回传远端**（远端删除只能在文件管理页做）；
  *   - 读取「仅在线」文件时由文件系统（Windows CfAPI / Linux FUSE）按需下载。
  *
- * 因此本页**不提供下载 / 释放 / 全量对账按钮** —— 一切都自动完成，
- * 页面只负责如实显示每个文件当前处于哪种状态。
+ * v1.12.0 重设计（大目录优先）：
+ *   - 左侧只做**挂载点管理**（列表 / 开关 / 新建 / 编辑 / 删除 / 刷新）；
+ *   - 右侧只做**文件浏览**：目录式导航 + 搜索 + 状态筛选 + 分页（每页 100 条），
+ *     不再一次拉全量、不再每 1 秒全量轮询；
+ *   - 删除多处重复的统计与「正在同步」小卡片 → 统一显示一行「传输中 N 项 → 查看」，
+ *     传输详情到「传输任务」页看（同一套 `transfer_manager`，挂载下载也在这里）；
+ *   - 下载失败保留「失败」状态与原因，可一键「重试下载」。
  *
  * 配置真相在 Python（`mounts_{username}.json`），渲染层不落盘任何配置。
  * 文件字节不进渲染层：传输由 Python 侧 `transfer_manager` 完成。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '../components/PageHeader';
 import { DirTreeModal } from '../components/DirTreeModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -50,14 +55,14 @@ function fmtSize(bytes: number): string {
   return `${value.toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
 }
 
-/** 单页最多渲染的文件数（避免上万条时卡顿） */
-const MAX_RENDER_FILES = 500;
+/** 每页文件数（分页加载，避免上万条一次渲染） */
+const PAGE_SIZE = 100;
 
-/** 文件状态轮询间隔（毫秒）：读本地索引 + stat，用于显示实时进度 */
-const POLL_MS = 1000;
+/** 兜底轮询间隔（毫秒）：进度靠事件推送，定时器只做低频兜底 */
+const POLL_MS = 15000;
 
-/** 挂载点统计轮询间隔（毫秒）：要遍历全部文件，放慢一些 */
-const MOUNT_POLL_MS = 3000;
+/** 挂载点统计轮询间隔（毫秒） */
+const MOUNT_POLL_MS = 15000;
 
 /** 状态 → 展示文案 */
 const FILE_STATE_LABEL: Record<MountFile['state'], string> = {
@@ -71,6 +76,16 @@ const FILE_STATE_LABEL: Record<MountFile['state'], string> = {
   online: '在线',
 };
 
+/** 状态筛选选项 */
+const STATE_FILTERS: { value: string; label: string }[] = [
+  { value: '', label: '全部' },
+  { value: 'synced', label: '已同步' },
+  { value: 'online', label: '在线' },
+  { value: 'downloading', label: '下载中' },
+  { value: 'uploading', label: '上传中' },
+  { value: 'failed', label: '失败' },
+];
+
 /** 状态 → 徽标色调 */
 function stateTone(state: MountFile['state']): 'success' | 'brand' | 'warning' | 'danger' | 'neutral' {
   if (state === 'synced') return 'success';
@@ -81,23 +96,14 @@ function stateTone(state: MountFile['state']): 'success' | 'brand' | 'warning' |
   return 'neutral';
 }
 
-/** 秒数 → 紧凑时长（45 秒 / 3 分 05 秒 / 12 分） */
-function fmtElapsed(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  if (s < 60) return `${s} 秒`;
-  const m = Math.floor(s / 60);
-  const rest = s % 60;
-  return rest ? `${m} 分 ${String(rest).padStart(2, '0')} 秒` : `${m} 分`;
-}
-
-/** 状态 → 动作描述（用于「正在传输」列表） */
+/** 状态 → 动作描述（用于「正在传输」汇总行） */
 function stateAction(state: MountFile['state']): string {
   if (state === 'hashing') return '正在校验';
   if (state === 'uploading') return '正在上传';
   if (state === 'finalizing') return '服务端合并校验中';
   if (state === 'downloading') return '正在下载';
   if (state === 'pending') return '等待上传';
-  if (state === 'failed') return '上传失败';
+  if (state === 'failed') return '失败';
   return '';
 }
 
@@ -113,6 +119,11 @@ export function SyncPage() {
   const [disks, setDisks] = useState<{ id: number; name: string }[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [files, setFiles] = useState<MountFile[]>([]);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [dirPath, setDirPath] = useState('');
+  const [query, setQuery] = useState('');
+  const [stateFilter, setStateFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [filesLoading, setFilesLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,56 +158,75 @@ export function SyncPage() {
     }
   }, []);
 
-  const loadFiles = useCallback(async (mountId: string) => {
+  // 请求序号：翻页/搜索连续触发时只认最后一次响应
+  const pageSeq = useRef(0);
+
+  const loadFiles = useCallback(async (
+    mountId: string,
+    opts: { dir?: string; q?: string; state?: string; off?: number } = {},
+  ) => {
     if (!mountId) {
       setFiles([]);
+      setTotal(0);
       return;
     }
+    const seq = ++pageSeq.current;
     setFilesLoading(true);
     try {
-      setFiles(await mountService.files(mountId));
+      const page = await mountService.filesPage(mountId, {
+        dir_path: opts.dir ?? dirPath,
+        query: opts.q ?? query,
+        state: opts.state ?? stateFilter,
+        offset: opts.off ?? 0,
+        limit: PAGE_SIZE,
+      });
+      if (seq !== pageSeq.current) return;
+      setFiles(page.files);
+      setTotal(page.total);
     } catch (e) {
+      if (seq !== pageSeq.current) return;
       toast.error('读取文件列表失败', e instanceof Error ? e.message : '未知错误');
       setFiles([]);
+      setTotal(0);
     } finally {
-      setFilesLoading(false);
+      if (seq === pageSeq.current) setFilesLoading(false);
     }
-  }, []);
+  }, [dirPath, query, stateFilter]);
 
   useEffect(() => {
     void loadMounts();
     // 普通用户也可访问的用户级磁盘接口（/api/v1/files/disks）。
-    // 旧实现用管理员接口 /api/v1/virtual-disks，403 被 catch 吞掉 ⇒ 下拉恒为空。
     fileService
       .listDisks()
       .then((rows) => setDisks(rows.map((d) => ({ id: d.id, name: d.name }))))
       .catch(() => {});
   }, [loadMounts]);
 
+  // 切换挂载点：重置目录/搜索/状态筛选并回到第一页
   useEffect(() => {
-    void loadFiles(selectedId);
-  }, [selectedId, loadFiles]);
+    setDirPath('');
+    setQuery('');
+    setStateFilter('');
+    setOffset(0);
+    void loadFiles(selectedId, { dir: '', q: '', state: '', off: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId]);
 
-  // 自动同步在后台上传 / 下载：文件状态 1s 刷新（进度实时），挂载点统计 3s 刷新
+  // 自动同步在后台上传 / 下载：进度靠 transfer 事件推送刷新，定时器只做低频兜底
   useEffect(() => {
     if (!selectedId || !selected?.enabled) return;
-    const filesTimer = window.setInterval(() => {
-      void mountService
-        .files(selectedId)
-        .then(setFiles)
-        .catch(() => {});
-    }, POLL_MS);
+    const refresh = () => {
+      void loadFiles(selectedId);
+    };
+    const filesTimer = window.setInterval(refresh, POLL_MS);
     const mountsTimer = window.setInterval(() => {
-      void mountService
-        .list()
-        .then(setMounts)
-        .catch(() => {});
+      void mountService.list().then(setMounts).catch(() => {});
     }, MOUNT_POLL_MS);
     return () => {
       window.clearInterval(filesTimer);
       window.clearInterval(mountsTimer);
     };
-  }, [selectedId, selected?.enabled]);
+  }, [selectedId, selected?.enabled, loadFiles]);
 
   // 进度**不能只靠定时器**：窗口在后台时 Chromium 会把 setInterval 节流到每分钟一次，
   // 大文件上传/合并期间界面看起来像卡住。传输进度本身由 Python 主动推送事件，
@@ -208,7 +238,7 @@ export function SyncPage() {
       if (pendingRefresh) return; // 合并突发事件：最多每 300ms 刷新一次
       pendingRefresh = window.setTimeout(() => {
         pendingRefresh = 0;
-        void mountService.files(selectedId).then(setFiles).catch(() => {});
+        void loadFiles(selectedId);
         void mountService.list().then(setMounts).catch(() => {});
       }, 300);
     };
@@ -221,7 +251,7 @@ export function SyncPage() {
       offs.forEach((off) => off());
       if (pendingRefresh) window.clearTimeout(pendingRefresh);
     };
-  }, [selectedId]);
+  }, [selectedId, loadFiles]);
 
   const openCreate = async () => {
     let available = disks;
@@ -313,15 +343,53 @@ export function SyncPage() {
     }
   };
 
-  const renderedFiles = files.slice(0, MAX_RENDER_FILES);
+  /** 重试下载失败的文件 */
+  const retryDownload = async (relPath: string) => {
+    if (!selected) return;
+    try {
+      await mountService.retry(selected.id, relPath);
+      toast.success('已重新提交下载', relPath);
+      await loadFiles(selected.id);
+    } catch (e) {
+      toast.error('重试下载失败', e instanceof Error ? e.message : '未知错误');
+    }
+  };
+
+  /** 进入某个子目录 / 返回上一级 */
+  const enterDir = (nextDir: string) => {
+    setDirPath(nextDir);
+    setOffset(0);
+    void loadFiles(selectedId, { dir: nextDir, off: 0 });
+  };
+
+  const goUpDir = () => {
+    const parts = dirPath.split('/').filter(Boolean);
+    parts.pop();
+    enterDir(parts.join('/'));
+  };
+
+  /** 搜索 / 状态筛选变化：回到第一页 */
+  const applyFilter = (opts: { q?: string; state?: string }) => {
+    const q = opts.q ?? query;
+    const st = opts.state ?? stateFilter;
+    setOffset(0);
+    void loadFiles(selectedId, { q, state: st, off: 0 });
+  };
+
+  const goPage = (nextOffset: number) => {
+    setOffset(nextOffset);
+    void loadFiles(selectedId, { off: nextOffset });
+  };
+
+  const pageFiles = files;
   const filesOnly = files.filter((f) => !f.is_dir);
-  const countOf = (state: MountFile['state']) =>
-    filesOnly.filter((f) => f.state === state).length;
   const activeFiles = filesOnly.filter(
     (f) => f.state === 'hashing' || f.state === 'uploading' ||
       f.state === 'finalizing' || f.state === 'downloading' ||
       f.state === 'pending' || f.state === 'failed',
   );
+  const activeCount = activeFiles.filter((f) => f.state !== 'failed').length;
+  const failedCount = activeFiles.filter((f) => f.state === 'failed').length;
 
   return (
     <div className="flex h-full flex-col">
@@ -356,57 +424,45 @@ export function SyncPage() {
 
       {!loading && !error && mounts.length > 0 && (
         <div className="flex min-h-0 flex-1">
-          {/* 左：挂载点列表 */}
-          <div className="w-[340px] shrink-0 space-y-2 overflow-y-auto border-r border-line-subtle p-3">
-            {mounts.map((mount) => {
-              const active = mount.id === selectedId;
-              return (
-                <button
-                  key={mount.id}
-                  type="button"
-                  data-mount-id={mount.id}
-                  className={`w-full rounded-xl border p-3 text-left transition ${
-                    active
-                      ? 'border-brand-600 bg-brand-50'
-                      : 'border-line-subtle bg-surface hover:bg-hover'
-                  }`}
-                  onClick={() => setSelectedId(mount.id)}
-                >
-                  <div className="flex items-center gap-2">
-                    <Icon name="sync" size="sm" className="text-brand-600" />
-                    <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-fg">
-                      {mount.name}
-                    </span>
-                    <Badge tone={mount.enabled ? 'success' : 'neutral'}>
-                      {mount.enabled ? '已启用' : '已停用'}
-                    </Badge>
+          {/* 左：挂载点管理（v1.12.0：这里的职责只有挂载点本身） */}
+          <div className="w-[300px] shrink-0 space-y-2 overflow-y-auto border-r border-line-subtle p-3">
+            {mounts.map((mount) => (
+              <button
+                key={mount.id}
+                type="button"
+                onClick={() => setSelectedId(mount.id)}
+                className={`card w-full p-3 text-left ${
+                  mount.id === selectedId ? 'border-brand-600 bg-brand-50' : ''
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <Icon name="sync" size="sm" className="shrink-0 text-brand-600" />
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">
+                    {mount.name}
+                  </span>
+                  <Badge tone={mount.enabled ? 'success' : 'neutral'}>
+                    {mount.enabled ? '已启用' : '已停用'}
+                  </Badge>
+                </div>
+                <div className="mt-2 space-y-0.5 text-[11.5px] text-subtle">
+                  <div className="truncate">
+                    远端：磁盘 {mount.disk_id}
+                    {mount.remote_path ? ` / ${mount.remote_path}` : ' / 根目录'}
                   </div>
-                  <div className="mt-2 space-y-0.5 text-[11.5px] text-subtle">
-                    <div className="truncate">
-                      远端：磁盘 {mount.disk_id}
-                      {mount.remote_path ? ` / ${mount.remote_path}` : ' / 根目录'}
-                    </div>
-                    <div className="truncate" title={mount.local_path}>
-                      本地：{mount.local_path}
-                    </div>
-                    <div>
-                      共 {mount.status.total} 项 · 已同步 {mount.status.synced}
-                      {(mount.status.hashing + mount.status.uploading +
-                        mount.status.finalizing + mount.status.downloading +
-                        mount.status.pending) > 0 &&
-                        ` · 待同步 ${mount.status.hashing + mount.status.uploading +
-                          mount.status.finalizing + mount.status.downloading +
-                          mount.status.pending}`}
-                      {mount.status.failed > 0 && ` · 失败 ${mount.status.failed}`}
-                      {mount.status.online > 0 && ` · 在线 ${mount.status.online}`}
-                    </div>
+                  <div className="truncate" title={mount.local_path}>
+                    本地：{mount.local_path}
                   </div>
-                </button>
-              );
-            })}
+                  <div>
+                    共 {mount.status.total} 项 · 已同步 {mount.status.synced}
+                    {mount.status.failed > 0 && ` · 失败 ${mount.status.failed}`}
+                    {mount.status.online > 0 && ` · 在线 ${mount.status.online}`}
+                  </div>
+                </div>
+              </button>
+            ))}
           </div>
 
-          {/* 右：选中挂载点的文件与状态 */}
+          {/* 右：文件浏览（目录式 + 搜索 + 状态筛选 + 分页） */}
           <div className="flex min-w-0 flex-1 flex-col">
             {!selected && (
               <div className="p-4 text-[13px] text-subtle">请选择左侧的挂载点</div>
@@ -454,127 +510,169 @@ export function SyncPage() {
                   </div>
                 )}
 
-                {selected.enabled && filesLoading && (
-                  <LoadingSpinner text="读取文件列表…" />
-                )}
+                {selected.enabled && (
+                  <>
+                    {/* 一处「传输中」汇总，详情去传输任务页（v1.12.0：不再重复展示） */}
+                    {(activeCount > 0 || failedCount > 0) && (
+                      <div className="flex items-center gap-2 border-b border-line-subtle bg-hover/40 px-4 py-2 text-[12px]">
+                        <Icon name="transfer" size="sm" className="shrink-0 text-brand-600" />
+                        <span className="min-w-0 flex-1 truncate text-fg">
+                          {activeCount > 0 ? `传输中 ${activeCount} 项` : ''}
+                          {activeCount > 0 && failedCount > 0 ? ' · ' : ''}
+                          {failedCount > 0 ? `失败 ${failedCount} 项` : ''}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => window.location.hash = '#/transfer'}
+                        >
+                          查看传输任务
+                        </Button>
+                      </div>
+                    )}
 
-                {selected.enabled && !filesLoading && files.length === 0 && (
-                  <EmptyState
-                    icon="files"
-                    title="还没有文件"
-                    description="往本地目录添加文件会自动上传；远端新增也会自动出现"
-                  />
-                )}
-
-                {selected.enabled && !filesLoading && files.length > 0 && (
-                  <div className="min-h-0 flex-1 overflow-y-auto">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line-subtle px-4 py-2 text-[11.5px] text-subtle">
-                      <span>共 {filesOnly.length} 项</span>
-                      <span className="text-success-700">已同步 {countOf('synced')}</span>
-                      {countOf('pending') > 0 && (
-                        <span className="text-warning-700">待上传 {countOf('pending')}</span>
-                      )}
-                      {countOf('hashing') > 0 && (
-                        <span className="text-brand-600">校验中 {countOf('hashing')}</span>
-                      )}
-                      {countOf('uploading') > 0 && (
-                        <span className="text-brand-600">上传中 {countOf('uploading')}</span>
-                      )}
-                      {countOf('finalizing') > 0 && (
-                        <span className="text-brand-600">处理中 {countOf('finalizing')}</span>
-                      )}
-                      {countOf('downloading') > 0 && (
-                        <span className="text-brand-600">下载中 {countOf('downloading')}</span>
-                      )}
-                      {countOf('failed') > 0 && (
-                        <span className="text-danger-700">失败 {countOf('failed')}</span>
-                      )}
-                      {countOf('online') > 0 && <span>在线 {countOf('online')}</span>}
-                      {files.length > renderedFiles.length && (
-                        <span>（仅显示前 {renderedFiles.length} 项）</span>
-                      )}
+                    {/* 目录导航 + 搜索 + 状态筛选 */}
+                    <div className="flex flex-wrap items-center gap-2 border-b border-line-subtle px-4 py-2">
+                      <button
+                        type="button"
+                        className="text-[12px] text-brand-600 hover:underline disabled:text-subtle"
+                        disabled={!dirPath}
+                        onClick={goUpDir}
+                      >
+                        ← 上一级
+                      </button>
+                      <span className="min-w-0 flex-1 truncate text-[11.5px] text-subtle">
+                        /{dirPath}
+                      </span>
+                      <input
+                        className="input !h-8 w-[180px]"
+                        placeholder="搜索文件…"
+                        value={query}
+                        onChange={(e) => {
+                          setQuery(e.target.value);
+                          applyFilter({ q: e.target.value });
+                        }}
+                      />
+                      <select
+                        className="input !h-8 w-[130px]"
+                        value={stateFilter}
+                        onChange={(e) => {
+                          setStateFilter(e.target.value);
+                          applyFilter({ state: e.target.value });
+                        }}
+                      >
+                        {STATE_FILTERS.map((item) => (
+                          <option key={item.value} value={item.value}>
+                            {item.label}
+                          </option>
+                        ))}
+                      </select>
                     </div>
 
-                    {/* 正在传输 / 待上传 / 失败：直接列出文件名，不用猜 */}
-                    {activeFiles.length > 0 && (
-                      <div className="border-b border-line-subtle bg-hover/40 px-4 py-2">
-                        <div className="mb-1 text-[11.5px] font-medium text-muted">
-                          正在同步 {activeFiles.length} 项
-                        </div>
-                        {activeFiles.slice(0, 8).map((file) => (
+                    {filesLoading && <LoadingSpinner text="读取文件列表…" />}
+
+                    {!filesLoading && pageFiles.length === 0 && (
+                      <EmptyState
+                        icon="files"
+                        title="还没有文件"
+                        description="往本地目录添加文件会自动上传；远端新增也会自动出现"
+                      />
+                    )}
+
+                    {!filesLoading && pageFiles.length > 0 && (
+                      <div className="min-h-0 flex-1 overflow-y-auto">
+                        {pageFiles.map((file) => (
                           <div
-                            key={`active-${file.rel_path}`}
-                            className="flex items-center gap-2 py-0.5 text-[12px]"
+                            key={file.rel_path}
+                            className="flex items-center gap-3 border-b border-line-subtle px-4 py-2"
                           >
-                            <Icon
-                              name={file.direction === 'download' ? 'download' : 'upload'}
-                              size="sm"
-                              className="shrink-0 text-subtle"
-                            />
-                            <span className="min-w-0 flex-1 truncate text-fg">
-                              {file.rel_path}
+                            {file.is_dir ? (
+                              <button
+                                type="button"
+                                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                                onClick={() => enterDir(file.rel_path)}
+                              >
+                                <Icon name="folder" size="sm" className="shrink-0 text-subtle" />
+                                <span className="min-w-0 flex-1 truncate text-[12.5px] text-fg">
+                                  {file.rel_path.split('/').filter(Boolean).pop() || file.rel_path}
+                                </span>
+                              </button>
+                            ) : (
+                              <>
+                                <Icon name="files" size="sm" className="shrink-0 text-subtle" />
+                                <span className="min-w-0 flex-1 truncate text-[12.5px] text-fg">
+                                  {file.rel_path.split('/').filter(Boolean).pop() || file.rel_path}
+                                </span>
+                              </>
+                            )}
+                            <span className="w-[88px] shrink-0 text-right text-[11.5px] text-subtle">
+                              {file.is_dir ? '目录' : fmtSize(file.size)}
                             </span>
-                            <span
-                              className={`shrink-0 text-[11.5px] ${
-                                file.stalled > 0 ? 'text-warning-700' : 'text-subtle'
-                              }`}
-                            >
-                              {stateAction(file.state)}
-                              {file.progress > 0 ? ` ${file.progress}%` : ''}
-                              {file.state === 'finalizing' && file.elapsed > 0
-                                ? ` · 已 ${fmtElapsed(file.elapsed)}`
-                                : ''}
-                              {file.stalled > 0
-                                ? ` · 已 ${fmtElapsed(file.stalled)}无进展`
-                                : ''}
+                            <span className="w-[110px] shrink-0 text-right">
+                              {file.is_dir ? (
+                                <span className="text-[11.5px] text-subtle">—</span>
+                              ) : (
+                                <span title={file.error || stateAction(file.state)}>
+                                  <Badge tone={stateTone(file.state)}>
+                                    {FILE_STATE_LABEL[file.state]}
+                                    {file.state === 'downloading' && file.progress > 0
+                                      ? ` ${file.progress}%`
+                                      : ''}
+                                  </Badge>
+                                </span>
+                              )}
                             </span>
+                            {file.state === 'failed' && !file.is_dir && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => void retryDownload(file.rel_path)}
+                              >
+                                重试下载
+                              </Button>
+                            )}
                           </div>
                         ))}
-                        {activeFiles.length > 8 && (
-                          <div className="pt-0.5 text-[11.5px] text-subtle">
-                            还有 {activeFiles.length - 8} 项…
+                        {filesOnly.some((f) => f.state === 'failed' && f.error) && (
+                          <div className="px-4 py-2 text-[11.5px] text-danger-700">
+                            {filesOnly
+                              .filter((f) => f.state === 'failed' && f.error)
+                              .slice(0, 3)
+                              .map((f) => `${f.rel_path}：${f.error}`)
+                              .join('；')}
                           </div>
                         )}
-                        <div className="pt-1 text-[11px] leading-relaxed text-subtle">
-                          上传期间文件以分片暂存在服务端临时目录；传完还要服务端合并校验，
-                          全部通过后才会出现在远端目录。「校验中 100%」= 哈希算完、即将开始传；
-                          「服务端处理中 100%」= 分片已传完、正在合并，稍等即可。
+                      </div>
+                    )}
+
+                    {/* 分页条 */}
+                    {total > 0 && (
+                      <div className="flex items-center justify-between border-t border-line-subtle px-4 py-2 text-[11.5px] text-subtle">
+                        <span>
+                          共 {total} 项 · 第 {Math.floor(offset / PAGE_SIZE) + 1} /{' '}
+                          {Math.max(1, Math.ceil(total / PAGE_SIZE))} 页
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={offset <= 0}
+                            onClick={() => goPage(Math.max(0, offset - PAGE_SIZE))}
+                          >
+                            上一页
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={offset + PAGE_SIZE >= total}
+                            onClick={() => goPage(offset + PAGE_SIZE)}
+                          >
+                            下一页
+                          </Button>
                         </div>
                       </div>
                     )}
-                    {renderedFiles.map((file) => (
-                      <div
-                        key={file.rel_path}
-                        className="flex items-center gap-3 border-b border-line-subtle px-4 py-2"
-                      >
-                        <Icon
-                          name={file.is_dir ? 'folder' : 'files'}
-                          size="sm"
-                          className="shrink-0 text-subtle"
-                        />
-                        <span className="min-w-0 flex-1 truncate text-[12.5px] text-fg">
-                          {file.rel_path}
-                        </span>
-                        <span className="w-[88px] shrink-0 text-right text-[11.5px] text-subtle">
-                          {file.is_dir ? '目录' : fmtSize(file.size)}
-                        </span>
-                        <span className="w-[96px] shrink-0 text-right">
-                          {file.is_dir ? (
-                            <span className="text-[11.5px] text-subtle">—</span>
-                          ) : (
-                            <span title={file.error || undefined}>
-                              <Badge tone={stateTone(file.state)}>
-                                {(file.state === 'uploading' ||
-                                  file.state === 'downloading') && file.progress > 0
-                                  ? `${FILE_STATE_LABEL[file.state]} ${file.progress}%`
-                                  : FILE_STATE_LABEL[file.state]}
-                              </Badge>
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                  </>
                 )}
               </>
             )}

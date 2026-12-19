@@ -233,8 +233,9 @@ void main() {
     });
 
     testWidgets('开启向导：二维码 → 6 位验证码 → 8 个恢复码只展示一次', (tester) async {
+      _seedSession();
       final fake = _FakeUserService();
-      await tester.pumpWidget(_cardHarness(fake));
+      await tester.pumpWidget(_routerHarness(fake));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('开启两步验证'));
@@ -260,9 +261,11 @@ void main() {
       await tester.tap(find.text('我已保存，完成'));
       await tester.pumpAndSettle();
 
-      // 回到卡片后状态已刷新
-      expect(find.text('已启用'), findsOneWidget);
-      expect(find.text('重置两步验证'), findsOneWidget);
+      // v1.12.0：开启 TOTP 后服务端吊销全部令牌 → 当前设备清会话回登录页
+      final session = SessionManager();
+      expect(session.token, '');
+      expect(session.refreshToken, '');
+      expect(find.text('登录页'), findsOneWidget);
       await _drainSnackBar(tester);
     });
 

@@ -29,6 +29,7 @@ from __future__ import annotations
 import os
 import stat
 import threading
+from typing import Callable
 import time
 
 from src.services import file_service
@@ -69,7 +70,19 @@ _hydrating: dict[str, set[str]] = {}
 #: 上传失败的最近原因（mount_id → {rel_path: error}）
 _failed: dict[str, dict[str, str]] = {}
 
+#: 下载（水合）失败的最近原因（mount_id → {rel_path: error}）—— v1.12.0
+#: 与上传失败分开记：list_files 要据此把文件标成「失败（下载）」而不是回落到「在线」。
+_download_failed: dict[str, dict[str, str]] = {}
+
+#: 走下载任务的 rel（mount_id → set）—— v1.12.0 审查 M5：
+#: `_reap_transfers` 不能靠 local_path 反查任务（重复任务/任务被 clear 会误判），
+#: 以 task_id 反查 + 本集合标记「这个 rel 是下载」。
+_download_rels: dict[str, set[str]] = {}
+
 _state_lock = threading.RLock()
+
+#: 下载单飞等待条件（v1.12.0 审查 M4：与 _state_lock 共用递归锁）
+_download_cond = threading.Condition(_state_lock)
 
 #: 增量拉取的最大轮数（防御服务端 has_more 异常导致死循环）
 _MAX_PAGES = 50
@@ -257,6 +270,9 @@ def _reap_transfers(mount: dict) -> None:
         current = dict(_syncing.get(mount_id, {}))
 
     for rel, task_id in current.items():
+        # 审查 R3：提交中的占位不是"任务消失"，绝不能当 gone 清掉（否则单飞失效）
+        if task_id == "__submitting__":
+            continue
         task = tasks.get(task_id)
         if task is None:
             done.append((rel, "gone"))
@@ -285,18 +301,47 @@ def _reap_transfers(mount: dict) -> None:
 
     for rel, reason in done:
         with _state_lock:
+            task_id = _syncing.get(mount_id, {}).get(rel) or ""
+            is_download = rel in _download_rels.get(mount_id, set())
+        task = None
+        getter = getattr(transfer_manager, "get_task", None)
+        if task_id and getter is not None:
+            task = getter(task_id)
+        if task is None and task_id:
+            task = next(
+                (t for t in transfer_manager.tasks
+                 if str(getattr(t, "id", "")) == str(task_id)),
+                None,
+            )
+        if task is not None:
+            kind = getattr(getattr(task, "kind", None), "value", "upload")
+        else:
+            kind = "download" if is_download else "upload"
+        with _state_lock:
             _syncing.get(mount_id, {}).pop(rel, None)
+            if kind == "download":
+                # 审查 M5/R4：下载（水合）失败/取消/任务丢失：只记下载失败态，
+                # **不能**当上传失败加入 _dirty（否则会被当成本地改动再上传）。
+                # 任务被 clear_finished 清掉（gone）按失败保留原因，不回落「在线」。
+                if reason == "failed":
+                    _download_failed.setdefault(mount_id, {})[rel] = (
+                        (getattr(task, "error", "") or "下载失败").strip()
+                        if task is not None else "下载失败"
+                    )
+                elif reason == "gone":
+                    _download_failed.setdefault(mount_id, {})[rel] = (
+                        _download_failed.get(mount_id, {}).get(rel) or "下载任务已丢失"
+                    )
+                elif reason == "cancelled":
+                    _download_failed.get(mount_id, {}).pop(rel, None)
+                _download_rels.get(mount_id, set()).discard(rel)
+                continue
             if reason in ("failed", "cancelled"):
                 _retry_at.setdefault(mount_id, {})[rel] = (
                     time.monotonic() + _RETRY_BACKOFF
                 )
                 _dirty.setdefault(mount_id, set()).add(rel)
                 if reason == "failed":
-                    task = next(
-                        (t for t in transfer_manager.tasks
-                         if t.local_path == _backing_path(mount, rel)),
-                        None,
-                    )
                     _failed.setdefault(mount_id, {})[rel] = (
                         (getattr(task, "error", "") or "上传失败").strip()
                     )
@@ -644,6 +689,7 @@ def list_files(mount: dict) -> list[dict]:
         dirty = set(_dirty.get(mount_id, set()))
         hydrating = set(_hydrating.get(mount_id, set()))
         failed = dict(_failed.get(mount_id, {}))
+        download_failed = dict(_download_failed.get(mount_id, {}))
 
     tasks = {t.id: t for t in transfer_manager.tasks}
     progress = _transfer_progress()
@@ -695,6 +741,9 @@ def list_files(mount: dict) -> list[dict]:
             state, direction, percent = "failed", "upload", 0
         elif rel in dirty:
             state, direction, percent = "pending", "upload", 0
+        elif rel in download_failed and not _is_cached(mount, rel, local):
+            # v1.12.0：下载（水合）失败必须保留失败态与原因，不能静默回落为「在线」
+            state, direction, percent = "failed", "download", 0
         elif _is_cached(mount, rel, local):
             state, direction, percent = "synced", "", 100
         else:
@@ -714,11 +763,13 @@ def list_files(mount: dict) -> list[dict]:
 
         result.append({
             **row,
-            "cached": state in ("synced", "uploading", "pending", "failed"),
+            # 审查 L3：下载失败不代表已缓存
+            "cached": state in ("synced", "uploading", "pending", "failed")
+            and not (state == "failed" and direction == "download"),
             "state": state,
             "direction": direction,
             "progress": percent,
-            "error": failed.get(rel, ""),
+            "error": download_failed.get(rel) or failed.get(rel, ""),
             "stalled": stalled_for,
             "elapsed": elapsed,
             "local_path": local,
@@ -726,42 +777,205 @@ def list_files(mount: dict) -> list[dict]:
     return result
 
 
+def list_files_page(
+    mount: dict,
+    *,
+    dir_path: str = "",
+    query: str = "",
+    state: str = "",
+    offset: int = 0,
+    limit: int = 100,
+) -> dict:
+    """
+    分页读挂载点文件（v1.12.0：大目录页面用）。
+
+    与 `list_files` 同口径（状态、进度、失败原因一致），但支持目录过滤、
+    搜索与分页；返回 `{files, total, offset, limit, dir_path, query, state}`。
+
+    :param mount: 挂载点配置字典
+    :param dir_path: 只看该目录的直接子项（空 = 根目录）；目录本身始终返回
+    :param query: 文件路径关键字（大小写不敏感）
+    :param state: 状态筛选（synced/online/downloading/failed/...；空 = 全部）
+    :param offset: 从第几项开始
+    :param limit: 每页数量（1~1000）
+    """
+    rows = list_files(mount)
+    dir_norm = (dir_path or "").strip("/")
+    query_low = (query or "").strip().lower()
+
+    # 目录视图：该目录的直接子项（文件 + 直接子目录汇总行）
+    if dir_norm:
+        direct: list[dict] = []
+        seen_dirs: set[str] = set()
+        for row in rows:
+            rel = row["rel_path"]
+            if not rel.startswith(dir_norm + "/"):
+                continue
+            rest = rel[len(dir_norm) + 1:]
+            if "/" in rest:
+                name = rest.split("/", 1)[0]
+                if name in seen_dirs:
+                    continue
+                seen_dirs.add(name)
+                direct.append({
+                    "rel_path": f"{dir_norm}/{name}",
+                    "size": 0, "mtime": 0, "rev": 0, "is_dir": True,
+                    "cached": False, "state": "online",
+                    "direction": "", "progress": 0, "error": "",
+                    "stalled": 0, "elapsed": 0,
+                    "local_path": _local_path(mount, f"{dir_norm}/{name}"),
+                })
+            else:
+                direct.append(row)
+    else:
+        direct = []
+        seen_dirs = set()
+        for row in rows:
+            rel = row["rel_path"]
+            if "/" in rel:
+                name = rel.split("/", 1)[0]
+                if name in seen_dirs:
+                    continue
+                seen_dirs.add(name)
+                direct.append({
+                    "rel_path": name,
+                    "size": 0, "mtime": 0, "rev": 0, "is_dir": True,
+                    "cached": False, "state": "online",
+                    "direction": "", "progress": 0, "error": "",
+                    "stalled": 0, "elapsed": 0,
+                    "local_path": _local_path(mount, name),
+                })
+            else:
+                direct.append(row)
+
+    filtered = direct
+    if query_low:
+        # 搜索跨整个挂载点（不局限当前目录的直接子项），匹配完整相对路径
+        filtered = [r for r in rows if query_low in r["rel_path"].lower()]
+        if state:
+            filtered = [r for r in filtered if r["state"] == state]
+    elif state:
+        filtered = [r for r in filtered if r["state"] == state]
+    filtered.sort(key=lambda r: r["rel_path"])
+    total = len(filtered)
+    start = max(0, int(offset))
+    size = max(1, min(1000, int(limit or 100)))
+    return {
+        "files": filtered[start:start + size],
+        "total": total,
+        "offset": start,
+        "limit": size,
+        "dir_path": dir_norm,
+        "query": query or "",
+        "state": state or "",
+    }
+
+
+def _ensure_download_task(mount: dict, rel_path: str, target: dict | None = None) -> str:
+    """
+    取得（或提交）该文件的下载任务 —— **按 mount_id + rel_path 单飞**（v1.12.0）。
+
+    所有挂载下载（手动预取 / FUSE 水合 / 重试）都走这里，统一进
+    `transfer_manager`（有进度、可取消、失败可重试、断点续传、任务页可见）。
+
+    审查 M4 修复：在持锁期间写入占位 `_syncing[rel] = "__submitting__"`，
+    其他并发线程在 Condition 上等待提交方回填 task_id 后复用 —— 不会重复提交。
+
+    :param mount: 挂载点配置
+    :param rel_path: 相对挂载点根路径
+    :param target: 索引行（可省略，函数内会查）
+    :returns: 任务 ID
+    :raises ValueError: 文件不在索引中
+    """
+    mount_id = mount["id"]
+    with _download_cond:
+        while True:
+            task_id = _syncing.get(mount_id, {}).get(rel_path)
+            if task_id == "__submitting__":
+                # 另一线程正在提交：等它回填（最多 10 秒）
+                if not _download_cond.wait(timeout=10):
+                    raise TimeoutError("等待下载任务提交超时")
+                continue
+            if task_id:
+                existing = getattr(transfer_manager, "get_task", None)
+                task = existing(task_id) if existing else None
+                if task is None:
+                    # 测试替身（无 get_task）：按旧语义认为任务在跑
+                    return task_id
+                status = getattr(getattr(task, "status", None), "value", "")
+                if status in ("pending", "hashing", "running"):
+                    return task_id
+            # 抢到提交权（占位）
+            _syncing.setdefault(mount_id, {})[rel_path] = "__submitting__"
+            _download_rels.setdefault(mount_id, set()).add(rel_path)
+            # 先清下载失败态：本次要重新下载
+            _download_failed.get(mount_id, {}).pop(rel_path, None)
+            break
+
+    try:
+        if target is None:
+            target = next(
+                (r for r in mount_index.list_files(mount_id)
+                 if r["rel_path"] == rel_path),
+                None,
+            )
+        if target is None:
+            raise ValueError("文件不在挂载点索引中，请先刷新")
+
+        local = _backing_path(mount, rel_path)
+        parent = os.path.dirname(local)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        remote_rel = _remote_rel(mount, rel_path)
+        task_id = transfer_manager.submit_download(
+            int(mount["disk_id"]),
+            remote_rel,
+            local,
+            filename=os.path.basename(rel_path),
+            file_size=int(target.get("size") or 0),
+            remote_mtime=float(target.get("mtime") or 0),
+        )
+    except Exception:
+        with _download_cond:
+            if _syncing.get(mount_id, {}).get(rel_path) == "__submitting__":
+                _syncing[mount_id].pop(rel_path, None)
+            _download_rels.get(mount_id, set()).discard(rel_path)
+            _download_cond.notify_all()
+        raise
+
+    with _download_cond:
+        _syncing.setdefault(mount_id, {})[rel_path] = task_id
+        _download_rels.setdefault(mount_id, set()).add(rel_path)
+        _download_cond.notify_all()
+    _mark_fetched(mount_id, rel_path)
+    return task_id
+
+
 def download_file(mount: dict, rel_path: str) -> dict:
     """
     提交下载任务（把远端文件缓存到本地目录）。
+
+    v1.12.0：改走 `_ensure_download_task`（同一文件单飞；已有进行中的任务直接复用）。
 
     :param mount: 挂载点配置字典
     :param rel_path: 相对挂载点根的路径
     :returns: `{task_id, local_path}`
     :raises ValueError: 文件不在索引中
     """
-    target = next(
-        (r for r in mount_index.list_files(mount["id"]) if r["rel_path"] == rel_path),
-        None,
-    )
-    if target is None:
-        raise ValueError("文件不在挂载点索引中，请先刷新")
+    task_id = _ensure_download_task(mount, rel_path)
+    return {"task_id": task_id, "local_path": _local_path(mount, rel_path)}
 
-    # 写底层路径：挂载生效时 `local_path` 是 FUSE 视图，绕开可避免自触发
-    local = _backing_path(mount, rel_path)
-    parent = os.path.dirname(local)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
 
-    remote_rel = "/".join(
-        p for p in [_prefix_of(mount), rel_path] if p
-    )
-    task_id = transfer_manager.submit_download(
-        int(mount["disk_id"]),
-        remote_rel,
-        local,
-        filename=os.path.basename(rel_path),
-        file_size=int(target.get("size") or 0),
-        remote_mtime=float(target.get("mtime") or 0),
-    )
+def retry_download(mount: dict, rel_path: str) -> dict:
+    """
+    重试一个下载失败的文件（v1.12.0）。
+
+    清理下载失败态后重新提交/复用下载任务。
+    """
     with _state_lock:
-        _syncing.setdefault(mount["id"], {})[rel_path] = task_id
-    _mark_fetched(mount["id"], rel_path)
+        _download_failed.get(mount["id"], {}).pop(rel_path, None)
+        _retry_at.get(mount["id"], {}).pop(rel_path, None)
+    task_id = _ensure_download_task(mount, rel_path)
     return {"task_id": task_id, "local_path": _local_path(mount, rel_path)}
 
 
@@ -784,18 +998,25 @@ def _remote_rel(mount: dict, rel_path: str) -> str:
     return "/".join(p for p in [_prefix_of(mount), rel_path] if p)
 
 
-def _fetch_range(mount: dict, rel_path: str, offset: int, length: int) -> bytes:
+def _fetch_range(
+    mount: dict, rel_path: str, offset: int, length: int,
+    guard: "Callable[[], bool] | None" = None,
+) -> bytes:
     """
-    CfAPI 水合回调：只取平台要求的那一段（v1.11.4）。
+    CfAPI 水合回调：只取平台要求的那一段（v1.11.4 / v1.12.0 统一传输）。
 
-    旧实现每次回调都下载**整个文件**并套 8 秒超时，慢链路下大文件必定超时，
-    表现为「文件打不开 / 像不完整」。改成区间取数后，单次传输量 =
-    `RequiredLength`，不再受文件总大小拖累。
+    区间取数保留（避免每次回调整文件下载）；失败时记录下载失败态（供界面
+    显示「失败（下载）」并允许重试），不清成「在线」。
+
+    审查 R5：CfAPI 超时后会作废该次取数；`guard` 为「本次取数仍有效」的
+    检查回调（由调用方传入），失效时**不做**任何成功侧效应（不清失败态、
+    不标记已取），直接抛 TimeoutError。
 
     :param mount: 挂载点配置
     :param rel_path: 相对挂载点根的路径
     :param offset: 起始偏移
     :param length: 期望字节数
+    :param guard: 可选；返回 False 表示该次取数已被取消/取代
     :returns: 该区间明文（文件尾可能短于 length）
     """
     remote_rel = _remote_rel(mount, rel_path)
@@ -805,8 +1026,21 @@ def _fetch_range(mount: dict, rel_path: str, offset: int, length: int) -> bytes:
         data = file_service.download_range(
             int(mount["disk_id"]), remote_rel, offset, length,
         )
+        if guard is not None and not guard():
+            raise TimeoutError("区间取数已被取消")
+        with _state_lock:
+            _download_failed.get(mount["id"], {}).pop(rel_path, None)
         _mark_fetched(mount["id"], rel_path)
         return data
+    except Exception as e:
+        # 审查 R5/N3：guard 已失效（本次取数被取消/取代）时，迟到失败也不能写状态
+        invalidated = guard is not None and not guard()
+        if not invalidated:
+            with _state_lock:
+                _download_failed.setdefault(mount["id"], {})[rel_path] = (
+                    str(e) or "下载失败"
+                )
+        raise
     finally:
         with _state_lock:
             _hydrating.get(mount["id"], set()).discard(rel_path)
@@ -814,25 +1048,64 @@ def _fetch_range(mount: dict, rel_path: str, offset: int, length: int) -> bytes:
 
 def _download_to_local(mount: dict, rel_path: str, dest: str) -> None:
     """
-    FUSE 水合回调：把远端文件**流式写入**目标路径（v1.11.4）。
+    FUSE 水合回调：把远端文件**流式写入**目标路径（v1.12.0 统一走传输任务）。
 
-    旧实现先下载到临时文件、整块读进内存、再写第二遍；大文件既慢又可能
-    MemoryError。`file_service.download_file` 本身就是「边解密边写
-    `<dest>.part`，完成后原子改名」，直接复用即可。
+    旧实现在这里直接调 `file_service.download_file`，绕过了 `transfer_manager`：
+    传输任务页看不到、无法取消/重试，失败后状态直接回落「在线」（用户反馈
+    「下载一会儿就从下载中变为在线」）。现在改为：
+      1. 通过 `_ensure_download_task` 提交/复用**同一个**下载任务；
+      2. 等待任务结束（`wait_for_task`，不依赖 Qt 事件循环）；
+      3. 成功才标记已取；失败保留下载失败态并抛出（文件系统返回 EIO）。
 
     :param mount: 挂载点配置
     :param rel_path: 相对挂载点根的路径
-    :param dest: 目标绝对路径（必须是**底层真实路径**，不能是 FUSE 视图）
+    :param dest: 目标绝对路径（底层真实路径）
     """
-    remote_rel = _remote_rel(mount, rel_path)
+    mount_id = mount["id"]
     with _state_lock:
-        _hydrating.setdefault(mount["id"], set()).add(rel_path)
+        _hydrating.setdefault(mount_id, set()).add(rel_path)
     try:
-        file_service.download_file(int(mount["disk_id"]), remote_rel, dest)
-        _mark_fetched(mount["id"], rel_path)
+        task_id = _ensure_download_task(mount, rel_path)
+        wait = getattr(transfer_manager, "wait_for_task", None)
+        if wait is not None:
+            try:
+                result = wait(task_id, timeout=1800)
+            except TimeoutError as exc:
+                with _state_lock:
+                    _download_failed.setdefault(mount_id, {})[rel_path] = str(exc)
+                _mark_download_done(mount_id, rel_path, task_id)
+                raise RuntimeError("下载超时") from exc
+            if result != "completed":
+                task = None
+                getter = getattr(transfer_manager, "get_task", None)
+                if getter is not None:
+                    task = getter(task_id)
+                err = (getattr(task, "error", "") or "下载失败") if task else "下载失败"
+                with _state_lock:
+                    _download_failed.setdefault(mount_id, {})[rel_path] = err
+                _mark_download_done(mount_id, rel_path, task_id)
+                raise RuntimeError(err)
+        else:
+            # 兼容测试替身（无 wait_for_task）：按旧语义直接写盘
+            file_service.download_file(
+                int(mount["disk_id"]), _remote_rel(mount, rel_path), dest,
+            )
+        _mark_download_done(mount_id, rel_path, task_id)
+        with _state_lock:
+            _download_failed.get(mount_id, {}).pop(rel_path, None)
+        _mark_fetched(mount_id, rel_path)
     finally:
         with _state_lock:
-            _hydrating.get(mount["id"], set()).discard(rel_path)
+            _hydrating.get(mount_id, set()).discard(rel_path)
+
+
+def _mark_download_done(mount_id: str, rel_path: str, task_id: str) -> None:
+    """清理下载任务登记（成功 / 失败均调用；失败原因由 `_download_failed` 保留）"""
+    with _state_lock:
+        cur = _syncing.get(mount_id, {})
+        if cur.get(rel_path) == task_id:
+            cur.pop(rel_path, None)
+        _download_rels.get(mount_id, set()).discard(rel_path)
 
 
 def enable_vfs(mount: dict) -> bool:
@@ -857,7 +1130,8 @@ def enable_vfs(mount: dict) -> bool:
     vfs = mount_vfs.create_mount(
         mid,
         mount["local_path"],
-        fetch_range=lambda rel, off, ln: _fetch_range(mount, rel, off, ln),
+        fetch_range=lambda rel, off, ln, guard=None: _fetch_range(
+            mount, rel, off, ln, guard=guard),
         download_to=lambda rel, dest: _download_to_local(mount, rel, dest),
         listing=lambda: mount_index.list_files(mid),
         on_local_change=lambda rel: note_local_change(mid, rel),
@@ -1137,6 +1411,8 @@ def stop_auto_sync(mount_id: str) -> None:
         _dirty.pop(mount_id, None)
         _hydrating.pop(mount_id, None)
         _failed.pop(mount_id, None)
+        _download_failed.pop(mount_id, None)
+        _download_rels.pop(mount_id, None)
 
 
 def stop_all_auto_sync() -> None:

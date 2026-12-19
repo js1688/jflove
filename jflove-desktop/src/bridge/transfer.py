@@ -35,11 +35,18 @@ _manager: Any = None
 
 
 def setup(publish_event: Callable[[str, Any], None]) -> None:
-    """创建传输管理器并把它的信号转成桥事件"""
-    global _manager
-    from src.utils.transfer_manager import TransferManager
+    """
+    绑定**全局**传输管理器并把它的信号转成桥事件（v1.12.0）。
 
-    _manager = TransferManager()
+    旧实现在这里 `TransferManager()` 新建了一个实例，而云盘挂载/同步引擎/
+    文件服务用的是 `src.utils.transfer_manager.transfer_manager` 全局单例 ——
+    两套任务互不可见：挂载提交的传输任务**不出现在「传输任务」页**。
+    v1.12.0 统一使用全局单例（任务列表、取消、并发配额共用一套）。
+    """
+    global _manager
+    from src.utils.transfer_manager import transfer_manager as _shared
+
+    _manager = _shared
     _manager.task_added.connect(
         lambda task: publish_event("transfer.added", _serialize_task(task))
     )

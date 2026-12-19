@@ -20,3 +20,5 @@ keyring==25.7.0
 # `pywin32-ctypes` 提供；只装 keyring 而不装它 → 打包版写不进凭据管理器，
 # 静默退化到 `.local-dek`（上一版本实测）。必须按平台显式声明。
 pywin32-ctypes>=0.2.2; sys_platform == "win32"
+# v1.12.0：同账号设备远程终端中继 WebSocket 客户端（仅用标准客户端 API）
+websockets>=16.0

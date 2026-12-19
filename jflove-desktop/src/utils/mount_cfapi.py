@@ -399,9 +399,15 @@ class WinCfapiMount:
         self._registered = False
         self._connected = False
         self._closed = False
-        # 回调在系统线程执行：下载走线程池 + 超时，避免资源管理器被慢请求卡死
-        self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="jflove-vfs")
+        # 回调在系统线程执行：下载走线程池 + 超时，避免资源管理器被慢请求卡死。
+        # v1.12.0 审查 M12：池从 4 提到 16，避免 4 个慢区间占满后后续回调只能排队。
+        self._pool = ThreadPoolExecutor(max_workers=16, thread_name_prefix="jflove-vfs")
         self._lifecycle_lock = threading.Lock()
+        #: v1.12.0：fetch 请求号 → 是否已失效（超时/取消后迟到的结果作废）。
+        #: 注意：不能靠"新请求让旧请求失效" —— 多个 FETCH_DATA 回调会并发读不同区间。
+        self._fetch_gen = 0
+        self._fetch_invalidated: set[int] = set()
+        self._fetch_gen_lock = threading.Lock()
         # 必须持有回调引用，否则会被 GC 回收（系统线程回调崩溃）
         self._cb_fetch = _CF_CALLBACK(self._on_fetch_data)
         self._cb_placeholders = _CF_CALLBACK(self._on_fetch_placeholders)
@@ -764,6 +770,29 @@ class WinCfapiMount:
         op.RequestKey = info.RequestKey
         return op
 
+    def _next_fetch_gen(self) -> int:
+        """开始一次新的取数：返回本请求的编号"""
+        with self._fetch_gen_lock:
+            self._fetch_gen += 1
+            gen = self._fetch_gen
+            # 清理过老的已失效集合（只保留最近一小段，防止无限增长）
+            if len(self._fetch_invalidated) > 256:
+                cutoff = gen - 256
+                self._fetch_invalidated = {
+                    g for g in self._fetch_invalidated if g > cutoff
+                }
+            return gen
+
+    def _invalidate_fetch(self, gen: int) -> None:
+        """让指定请求的在途取数结果失效（超时/取消后调用）"""
+        with self._fetch_gen_lock:
+            self._fetch_invalidated.add(gen)
+
+    def _is_fetch_current(self, gen: int) -> bool:
+        """该请求的结果是否仍有效（未被超时/取消）"""
+        with self._fetch_gen_lock:
+            return gen not in self._fetch_invalidated
+
     def _fetch_with_timeout(
         self,
         rel: str,
@@ -777,18 +806,56 @@ class WinCfapiMount:
         - 有 `fetch_range`（生产）⇒ 只下载 `[offset, offset+length)`；
         - 只有 `fetch`（旧调用/单测）⇒ 整文件下载后切片，保持兼容。
         """
+        # v1.12.0 审查 M12：超时只从**真正开始执行**计起（排队等待不算），
+        # 且每次提交带代际号 —— 超时/被取代的结果直接判失败，不会再写回成功。
+        gen = self._next_fetch_gen()
+        started = threading.Event()
+
+        def _run_range() -> bytes:
+            started.set()
+            # 审查 R5：把「本次取数仍有效」的检查下传，迟到的成功不得清失败态
+            try:
+                import inspect as _inspect
+
+                params = _inspect.signature(self._fetch_range).parameters
+            except (TypeError, ValueError):
+                params = {}
+            if "guard" in params:
+                return self._fetch_range(
+                    rel, offset, length, guard=lambda: self._is_fetch_current(gen)
+                )
+            return self._fetch_range(rel, offset, length)
+
+        def _run_whole() -> bytes:
+            started.set()
+            return self._fetch(rel)
+
         if self._fetch_range is not None:
-            future: Future = self._pool.submit(self._fetch_range, rel, offset, length)
+            future: Future = self._pool.submit(_run_range)
         elif self._fetch is not None:
-            future = self._pool.submit(self._fetch, rel)
+            future = self._pool.submit(_run_whole)
         else:
             raise ValueError("未提供 fetch_range / fetch")
+
+        # 先等任务真正开始（排队阶段不受 120s 限时约束）
+        while not started.wait(timeout=0.05):
+            if self._closed:
+                future.cancel()
+                raise TimeoutError("挂载已关闭")
+            if future.done():
+                break
+        if self._closed:
+            future.cancel()
+            raise TimeoutError("挂载已关闭")
         try:
             data = future.result(timeout=timeout)
         except TimeoutError:
             # 超时后不再等它；区间取数本身很小，后台线程会自行结束
             future.cancel()
+            self._invalidate_fetch(gen)
             raise
+        if not self._is_fetch_current(gen):
+            raise TimeoutError("区间取数已被取消")
         if self._fetch_range is None and length > 0:
             # 兼容路径：整文件下载后只回平台要的那一段
             return data[offset: offset + length]

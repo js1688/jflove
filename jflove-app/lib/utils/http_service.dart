@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -40,6 +41,9 @@ class HttpService {
 
   /// v1.11.0 认证体系 v2.0：令牌主动续约管理器（单飞 + 预续约）
   final TokenManager _tokenManager = TokenManager();
+
+  /// 会话密钥刷新的单飞 Future（审查 M2）
+  Future<void>? _refreshEcdhInFlight;
 
   HttpService(this._session) {
     _dio = Dio(
@@ -157,6 +161,65 @@ class HttpService {
         detail.contains('密钥') && detail.contains('不存在');
   }
 
+  /// v1.12.0：服务端在会话密钥已过期、无法加密 detail 时回 `X-JFLove-Session-Expired: 1`
+  bool _hasSessionExpiredHeader(Response? resp) {
+    if (resp == null) return false;
+    return (resp.headers.value('x-jflove-session-expired') ?? '') == '1';
+  }
+
+  /// 启动/请求前：ECDH 会话密钥超过 20h 提前刷新（服务端 TTL 24h）
+  ///
+  /// 审查 M2：必须带 `refresh=true` + 旧会话证明（proof），与 desktop/Web 一致；
+  /// 用单飞 Future 避免并发请求各做一次 key-exchange 互相覆盖。
+  Future<void> _maybeRefreshEcdhSession() async {
+    final exchangedAt = _session.keyExchangeTime;
+    if (exchangedAt <= 0) return;
+    final now = DateTime.now().millisecondsSinceEpoch / 1000;
+    if (now - exchangedAt < 20 * 3600) return;
+    if (_refreshEcdhInFlight != null) return;
+    final future = _doRefreshEcdhSession();
+    _refreshEcdhInFlight = future;
+    try {
+      await future;
+    } finally {
+      _refreshEcdhInFlight = null;
+    }
+  }
+
+  Future<void> _doRefreshEcdhSession() async {
+    try {
+      final oldSessionId = _session.sessionId;
+      final oldKey = _session.sessionKey;
+      final kp = CryptoUtils.generateKeyPair();
+      var proof = '';
+      if (oldSessionId.isNotEmpty && oldKey != null) {
+        final digest = Hmac(sha256, oldKey)
+            .convert(utf8.encode('$oldSessionId|${kp.publicKeyB64}'))
+            .bytes;
+        proof = base64Url.encode(digest).replaceAll('=', '');
+      }
+      final resp = await plainPostWithHeaders(
+        '/api/v1/auth/key-exchange',
+        {
+          'client_public_key': kp.publicKeyB64,
+          'refresh': true,
+          'proof': proof,
+        },
+        headers: oldSessionId.isNotEmpty
+            ? {'X-Session-ID': oldSessionId}
+            : null,
+      );
+      _session.sessionKey = CryptoUtils.deriveSessionKey(
+        kp.privateKeyRaw,
+        resp['server_public_key'] as String,
+      );
+      _session.sessionId = resp['session_id'] as String;
+      _session.keyExchangeTime = DateTime.now().millisecondsSinceEpoch / 1000;
+    } catch (_) {
+      // 失败交给 401 恢复链
+    }
+  }
+
   Future<bool> _tryResyncEcdh() async {
     try {
       final kp = CryptoUtils.generateKeyPair();
@@ -246,12 +309,14 @@ class HttpService {
     if (_tokenManager.shouldRenew()) {
       await _tokenManager.renewNow(_renewToken);
     }
+    await _maybeRefreshEcdhSession();
 
     try {
       return await _doEncryptedRequest(method, path, data);
     } on DioException catch (e) {
       final detail = _extractErrorDetail(e, path: path);
-      if (_isEcdhSessionError(detail) && await _tryResyncEcdh()) {
+      if ((_hasSessionExpiredHeader(e.response) || _isEcdhSessionError(detail))
+          && await _tryResyncEcdh()) {
         return await _doEncryptedRequest(method, path, data);
       }
       // JWT 类 401：先用 refresh token 续约一次再重发（v1.11.3）。

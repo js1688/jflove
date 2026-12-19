@@ -224,6 +224,10 @@ def main() -> int:
     app.setWindowIcon(get_app_icon())
     install_termination_hook(app)
     start_mount_supervisor(app)
+    # v1.12.0：Python 侧会话心跳（JWT 续约 + ECDH 会话密钥 20h 主动刷新）
+    # 不依赖渲染层定时器，窗口最小化到托盘也能持续保持登录。
+    from src.utils.session_heartbeat import start_heartbeat
+    start_heartbeat(app)
 
     # ── v1.6.0 单实例 + 命令行路径（F7.4 / AC-46，设计 §6.6.3）──────────────
     # 判定时机必须在**创建 WebShell 之前**：否则第二实例会先闪一个窗口、再建出第二个

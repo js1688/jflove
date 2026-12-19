@@ -35,6 +35,7 @@ from src.bridge import files as files_bridge
 from src.bridge import media as media_bridge
 from src.bridge import mount as mount_bridge
 from src.bridge import remote as remote_bridge
+from src.bridge import remote_terminal as remote_terminal_bridge
 from src.bridge import sync as sync_bridge
 from src.bridge import transfer as transfer_bridge
 from src.services import auth_service, server_history_service
@@ -173,6 +174,25 @@ def _h_server_history_delete(p: dict) -> list[str]:
     return server_history_service.list_history()
 
 
+def _start_remote_terminal() -> None:
+    """登录成功后确保同账号远程终端连接已建立（v1.12.0）"""
+    try:
+        from src.services import remote_terminal_api, remote_terminal_service as svc
+        from src.utils.remote_terminal_config import is_remote_terminal_allowed
+
+        # 审查 M8：把事件发布器接上，设备上下线才会推给渲染层
+        svc.set_publisher(_EVENTS.publish)
+        try:
+            remote_terminal_api.report_online()
+        except Exception:  # noqa: BLE001 - 上报失败不阻断
+            pass
+        if is_remote_terminal_allowed():
+            svc.start_host()
+        svc.start_controller()
+    except Exception as exc:  # noqa: BLE001 - 远程终端启动失败不阻断登录
+        logger.warning("启动远程终端连接失败: %s", type(exc).__name__)
+
+
 def _h_auth_login(p: dict) -> dict:
     """
     登录（**必须走服务层**，不能经 `api.request` 透传）。
@@ -191,6 +211,7 @@ def _h_auth_login(p: dict) -> dict:
     if step:
         return step
     _EVENTS.publish("auth.login", {"username": session_manager.username})
+    _start_remote_terminal()
     return _session_view()
 
 
@@ -205,6 +226,7 @@ def _h_auth_totp_verify(p: dict) -> dict:
         str(p.get("code", "")),
     )
     _EVENTS.publish("auth.login", {"username": session_manager.username})
+    _start_remote_terminal()
     return _session_view()
 
 
@@ -219,6 +241,7 @@ def _h_auth_totp_setup(p: dict) -> dict:
         str(p.get("code", "")),
     )
     _EVENTS.publish("auth.login", {"username": session_manager.username})
+    _start_remote_terminal()
     view = _session_view()
     view["recovery_codes"] = codes
     return view
@@ -265,6 +288,8 @@ def _h_auth_restore_session(_p: dict) -> dict:
     # 失败关闭：服务层已清内存；这里再兜一道，确保快照不会回答 "已登录"。
     if not restored and session_manager.is_logged_in():
         session_manager.clear()
+    if session_manager.is_logged_in():
+        _start_remote_terminal()
     return _session_view()
 
 
@@ -322,6 +347,13 @@ def _h_auth_refresh_key_exchange(_p: dict) -> dict:
 
 def _h_auth_logout(_p: dict) -> dict:
     """登出：清空 Python 侧会话与持久化数据"""
+    try:
+        from src.services import remote_terminal_service as svc
+
+        svc.stop_host(notify_server=False)
+        svc.stop_controller()
+    except Exception:  # noqa: BLE001
+        pass
     auth_service.logout()
     _EVENTS.publish("auth.logout", {})
     return _session_view()
@@ -408,6 +440,8 @@ WHITELIST: dict[str, dict[str, Callable[[dict], Any]]] = {
     **editor_bridge.HANDLERS,
     # 远程连接 / 本机终端（v1.10.0）：配置 CRUD + Python 侧 SSH/PTY 会话
     **remote_bridge.HANDLERS,
+    # 同账号远程终端（v1.12.0）：在线设备 + 控制端/被控端连接
+    **remote_terminal_bridge.HANDLERS,
 }
 
 

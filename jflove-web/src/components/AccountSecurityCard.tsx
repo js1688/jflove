@@ -146,13 +146,14 @@ export function AccountSecurityCard() {
     }
   };
 
-  /** 用户确认「我已保存」→ 关闭弹窗并刷新状态 */
+  /** 用户确认「我已保存」→ 关闭弹窗并回登录页（v1.12.0：开启 TOTP 后全部令牌已吊销） */
   const handleFinishSetup = async () => {
     setSetupOpen(false);
     setSetup(null);
     setSetupCode('');
     setRecoveryCodes([]);
-    await loadStatus();
+    toast.success('两步验证已启用', '全部设备已下线，请使用新方式重新登录');
+    await leaveToLogin();
   };
 
   // ── 重置两步验证 ──

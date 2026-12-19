@@ -173,8 +173,13 @@ export function AccountSecurityCard() {
 
   const finishSetup = async () => {
     setShowSetup(false);
-    toast.success('两步验证已启用', '恢复码只展示这一次，请确认已妥善保存');
-    await reloadStatus();
+    toast.success('两步验证已启用', '全部设备已下线，请使用新方式重新登录');
+    // v1.12.0：开启 TOTP 后服务端已吊销全部令牌（bump token_version + revoke refresh）
+    // 当前设备也必须回到登录页重新登录（与改密 / 重置 TOTP 一致）。
+    setSetupData(null);
+    setSetupCode('');
+    setRecoveryCodes([]);
+    await endSession();
   };
 
   // ── 重置两步验证 ──────────────────────────────────

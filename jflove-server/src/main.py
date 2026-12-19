@@ -20,6 +20,7 @@ from src.controllers import (
     sync_controller,
     repair_controller,
     offline_download_controller,
+    remote_terminal_controller,
 )
 from src.services import (
     auth_service,
@@ -41,6 +42,10 @@ _PLAIN_PATHS = (
 )
 
 logger = get_logger(__name__)
+
+#: v1.12.0：会话密钥已过期（无法解密 401 detail）时给客户端的布尔信号头。
+#: 客户端据此触发静默重新 key-exchange 并重发，而不是按 JWT 401 清会话。
+SESSION_EXPIRED_HEADER = "X-JFLove-Session-Expired"
 
 
 def _is_plain_path(path: str) -> bool:
@@ -148,7 +153,7 @@ async def _repair_db_factory():
 
 app = FastAPI(
     title="JFLove Server",
-    version="1.11.6",
+    version="1.12.0",
     lifespan=lifespan,
     # v1.11.4：OpenAPI 文档默认关闭（/docs、/redoc、/openapi.json 均 404）；
     # 需要时设置环境变量 JFLOVE_DOCS_ENABLED=1 显式开启。
@@ -166,6 +171,8 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    # v1.12.0 审查 M10：跨域（Web 端自定义服务端地址）下浏览器才能读到该布尔头
+    expose_headers=[SESSION_EXPIRED_HEADER],
 )
 
 
@@ -201,6 +208,7 @@ app.include_router(sync_controller.router)
 app.include_router(repair_controller.router)
 app.include_router(offline_download_controller.router)
 app.include_router(ssh_controller.router)
+app.include_router(remote_terminal_controller.router)
 
 
 @app.get("/health")
@@ -214,6 +222,10 @@ def _maybe_encrypt_error(request: Request, status_code: int, detail: str) -> JSO
 
     用途：避免错误 detail（可能含用户输入或业务细节）被企业 MITM 代理直接看见。
     无可用 session key 时退回通用 detail，避免泄露细节。
+
+    v1.12.0：非明文白名单 + 带 X-Session-ID 但取不到会话密钥（已过期）时，
+    附加 `X-JFLove-Session-Expired: 1` 响应头（仅布尔标记，不含业务数据），
+    让客户端仍能识别「加密会话已过期」并静默重建 ECDH 会话。
 
     :param request: FastAPI Request 对象
     :param status_code: HTTP 状态码
@@ -233,6 +245,12 @@ def _maybe_encrypt_error(request: Request, status_code: int, detail: str) -> JSO
                 json.dumps({"detail": detail}, ensure_ascii=False).encode(),
             )
             return JSONResponse(status_code=status_code, content=ciphertext)
+        # 有会话 ID 但密钥已过期/不存在：401 时给可识别的布尔头（不含业务内容）
+        return JSONResponse(
+            status_code=status_code,
+            content={"detail": "请求失败"},
+            headers={SESSION_EXPIRED_HEADER: "1"} if status_code == 401 else None,
+        )
 
     # 没有可用会话密钥（首次连接 / 会话已失效）→ 通用 detail
     return JSONResponse(status_code=status_code, content={"detail": "请求失败"})

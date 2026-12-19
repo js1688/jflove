@@ -274,6 +274,38 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
 """
 
 
+# ── v1.12.0：同账号设备远程终端（在线设备登记 + 审计）──
+_CREATE_REMOTE_DEVICES = """
+CREATE TABLE IF NOT EXISTS remote_devices (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id             INTEGER NOT NULL,
+    device_id           TEXT    NOT NULL,
+    name                TEXT    NOT NULL DEFAULT '',
+    platform            TEXT    NOT NULL DEFAULT '',
+    app_version         TEXT    NOT NULL DEFAULT '',
+    can_host_terminal   INTEGER NOT NULL DEFAULT 1,
+    last_seen_at        TEXT,
+    created_at          TEXT    NOT NULL,
+    updated_at          TEXT    NOT NULL,
+    deleted_at          TEXT
+)
+"""
+
+_CREATE_REMOTE_TERMINAL_SESSIONS = """
+CREATE TABLE IF NOT EXISTS remote_terminal_sessions (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id             INTEGER NOT NULL,
+    controller_device_id TEXT   NOT NULL DEFAULT '',
+    host_device_id      TEXT    NOT NULL DEFAULT '',
+    started_at          TEXT,
+    ended_at            TEXT,
+    created_at          TEXT    NOT NULL,
+    updated_at          TEXT    NOT NULL,
+    deleted_at          TEXT
+)
+"""
+
+
 _INDEXES = [
     # username 用**普通索引**（v1.5.0 反馈修复：原来是 `UNIQUE` 列约束）。
     # 原因：软删除（AGENTS.md §5.2 要求 deleted_at）会让历史行永久占用用户名，
@@ -318,6 +350,12 @@ _INDEXES = [
     " ON refresh_tokens(user_id)",
     "CREATE INDEX IF NOT EXISTS refresh_tokens_token_hash_idx"
     " ON refresh_tokens(token_hash)",
+    # v1.12.0：远程设备（按账号隔离）+ 审计
+    "CREATE INDEX IF NOT EXISTS remote_devices_user_id_idx ON remote_devices(user_id)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS remote_devices_user_device_active_uidx"
+    " ON remote_devices(user_id, device_id) WHERE deleted_at IS NULL",
+    "CREATE INDEX IF NOT EXISTS remote_terminal_sessions_user_id_idx"
+    " ON remote_terminal_sessions(user_id)",
 ]
 
 
@@ -396,6 +434,9 @@ def expected_schema() -> dict[str, str]:
         "ssh_connections": _CREATE_SSH_CONNECTIONS,
         # v1.11.0 认证体系 v2.0
         "refresh_tokens": _CREATE_REFRESH_TOKENS,
+        # v1.12.0 同账号远程终端
+        "remote_devices": _CREATE_REMOTE_DEVICES,
+        "remote_terminal_sessions": _CREATE_REMOTE_TERMINAL_SESSIONS,
     }
 
 
@@ -664,6 +705,9 @@ async def init_db() -> None:
         await db.execute(_CREATE_SSH_CONNECTIONS)
         # v1.11.0 认证体系 v2.0：Refresh Token 表
         await db.execute(_CREATE_REFRESH_TOKENS)
+        # v1.12.0：同账号远程终端（在线设备 + 审计）
+        await db.execute(_CREATE_REMOTE_DEVICES)
+        await db.execute(_CREATE_REMOTE_TERMINAL_SESSIONS)
 
         # ── 运行时迁移：v1.10.2 为 ssh_connections 补 mode 列 ──
         async with db.execute("PRAGMA table_info(ssh_connections)") as cur:

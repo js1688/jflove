@@ -11,11 +11,11 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Button, EmptyState, Icon, Skeleton } from '../../components/ui';
+import { Button, EmptyState, Icon, Skeleton, toast } from '../../components/ui';
 import { RemoteConnectionForm } from '../../components/remote/RemoteConnectionForm';
 import { ConfirmModal } from '../../components/remote/ConfirmModal';
 import { useRemoteStore, type SessionTab } from '../../stores/remote-store';
-import { localTermService, type LocalProfile, type LocalShell } from '../../services/remote-service';
+import { localTermService, remoteTermService, type LocalProfile, type LocalShell } from '../../services/remote-service';
 import type { RemoteConnectionSummary } from '../../services/remote-service';
 
 type Side = 'local' | 'remote';
@@ -56,6 +56,9 @@ export function RemotePage() {
     openLocalSession,
     closeTab,
     setActiveTab,
+    onlineDevices,
+    setOnlineDevices,
+    openRemoteTerminal,
   } = useRemoteStore();
   const navigate = useNavigate();
 
@@ -84,7 +87,22 @@ export function RemotePage() {
   useEffect(() => {
     void load();
     void loadLocal();
-  }, [load, loadLocal]);
+    // v1.12.0：同步一次在线设备（之后由 controller WS 事件推送）
+    void remoteTermService
+      .devices()
+      .then((resp) => setOnlineDevices(resp.devices ?? []))
+      .catch(() => undefined);
+  }, [load, loadLocal, setOnlineDevices]);
+
+  /** 打开某在线设备的远程终端（v1.12.0） */
+  const openOnlineDevice = async (device: { device_id: string; name: string }) => {
+    try {
+      await openRemoteTerminal(device);
+      navigate('/remote/session');
+    } catch (e) {
+      toast.error('打开远程终端失败', e instanceof Error ? e.message : '未知错误');
+    }
+  };
 
   const openRemote = async (connection: RemoteConnectionSummary) => {
     await openRemoteSession(connection);
@@ -169,6 +187,29 @@ export function RemotePage() {
                 active={tab.id === activeTabId}
                 onOpen={() => openSession(tab.id)}
                 onClose={() => void closeTab(tab.id)}
+              />
+            ))}
+          </TreeRoot>
+
+          <TreeRoot
+            label="在线设备"
+            icon="terminal"
+            active={false}
+            onClick={() => undefined}
+            count={onlineDevices.length}
+          >
+            {onlineDevices.length === 0 && (
+              <div className="px-2 py-1 text-[11px] text-subtle">暂无同账号在线设备</div>
+            )}
+            {onlineDevices.map((device) => (
+              <TreeLeaf
+                key={`online-${device.device_id}`}
+                label={device.name || device.device_id.slice(0, 8)}
+                hint={device.platform || '设备'}
+                /* v1.12.0 审查 L1：需求是「点击即打开」—— 单击直接打开远程终端 */
+                onClick={() => void openOnlineDevice(device)}
+                onOpen={() => void openOnlineDevice(device)}
+                singleClickOpens
               />
             ))}
           </TreeRoot>
@@ -427,11 +468,14 @@ function TreeLeaf({
   hint,
   onClick,
   onOpen,
+  singleClickOpens = false,
 }: {
   label: string;
   hint: string;
   onClick: () => void;
   onOpen: () => void;
+  /** true 时双击不再触发 onOpen（避免「单击已打开」再双击重复打开，审查 L1） */
+  singleClickOpens?: boolean;
 }) {
   return (
     <div className="group flex h-7 items-center gap-1 rounded px-2 text-[12px] hover:bg-hover">
@@ -439,7 +483,7 @@ function TreeLeaf({
         type="button"
         className="flex min-w-0 flex-1 items-center gap-1 truncate text-left"
         onClick={onClick}
-        onDoubleClick={onOpen}
+        onDoubleClick={singleClickOpens ? undefined : onOpen}
         title={`${label} · ${hint}`}
       >
         <span className="truncate">{label}</span>

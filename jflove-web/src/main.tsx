@@ -4,8 +4,9 @@ import { App } from './App';
 import { useAuthStore } from './stores/auth-store';
 import { hydrateSettingsFromStorage } from './stores/settings-store';
 import { ensureRenewed, resyncSession } from './utils/http-client';
+import { authService } from './services/auth-service';
 import { shouldRenew } from './utils/token-manager';
-import { hydrateSecretsFromStorage } from './utils/session';
+import { getKeyExchangeTime, hydrateSecretsFromStorage } from './utils/session';
 import './index.css';
 
 // 用非空断言：异步函数内 TS 无法把 `root` 的收窄带到闭包里
@@ -41,6 +42,15 @@ const root = rootEl as HTMLElement;
 function startSessionKeepalive(): void {
   const tick = (): void => {
     if (!useAuthStore.getState().isLoggedIn) return;
+    // v1.12.0：服务端 session_key 有 24h TTL，提前到 20h 静默刷新 ECDH 会话密钥
+    const exchangedAt = getKeyExchangeTime();
+    if (exchangedAt && Date.now() / 1000 - exchangedAt >= 20 * 3600) {
+      // 审查 M1：必须走 refresh=true + 旧会话 proof（旧 session_key 立即失效），
+      // 不能用普通 key-exchange（旧会话会残留到 24h TTL）。
+      void authService.refreshSessionKey().catch((e) => {
+        console.warn('[session] 心跳刷新会话密钥失败：', e);
+      });
+    }
     if (!shouldRenew()) return;
     void ensureRenewed().catch((e) => {
       // 网络抖动不登出；真正失效由 401 处理链决定

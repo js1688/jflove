@@ -769,8 +769,15 @@ async def confirm_totp_setup(
     await user_repository.update_totp_secret(
         db, user["id"], sealed, json.dumps(recovery_hashes)
     )
+    # v1.12.0 审查 M11：登录期首次配置 TOTP 同样属于认证方式变更 ——
+    # 在签发新令牌**之前**吊销该用户此前的全部令牌（新令牌随后按新 version 签发）。
+    await user_repository.bump_token_version(db, user["id"])
+    await refresh_token_repository.revoke_all_for_user(db, user["id"])
+    await _close_remote_terminal_ws(int(user["id"]))
     _consume_challenge(challenge_token)
 
+    # 重新读取用户行：token_version 已递增，新令牌必须携带新 version
+    user = await user_repository.find_by_id(db, ctx["user_id"]) or user
     result = await _complete_login(
         db, user, session_id, requested_ttl_seconds, client_ip
     )
@@ -816,6 +823,7 @@ async def renew_tokens(
             db, row["user_id"]
         )
         await user_repository.bump_token_version(db, row["user_id"])
+        await _close_remote_terminal_ws(int(row["user_id"]))
         logger.warning(
             "检测到 refresh token 重放（user_id=%s），已吊销该用户 %d 个令牌",
             row["user_id"], revoked,
@@ -853,6 +861,7 @@ async def renew_tokens(
             db, row["user_id"]
         )
         await user_repository.bump_token_version(db, row["user_id"])
+        await _close_remote_terminal_ws(int(row["user_id"]))
         logger.warning(
             "并发/重放消费 refresh token（user_id=%s），已吊销 %d 个令牌",
             row["user_id"], revoked,
@@ -935,8 +944,24 @@ async def logout(
     if user_id is not None:
         await user_repository.bump_token_version(db, user_id)
         await refresh_token_repository.revoke_all_for_user(db, user_id)
+        await _close_remote_terminal_ws(user_id)
 
     logger.info("用户登出（已吊销令牌），session_id=%s", session_id)
+
+
+async def _close_remote_terminal_ws(user_id: int) -> None:
+    """
+    吊销令牌时一并关闭该用户的远控 WS 长连接（v1.12.0 审查 S3）。
+
+    认证吊销必须覆盖长连接：否则登出/改密/TOTP 变更后，已建立的
+    远程终端 WebSocket 仍可继续收发帧。
+    """
+    try:
+        from src.services import remote_terminal_service as _relay
+
+        await _relay.close_user_connections(int(user_id))
+    except Exception as exc:  # noqa: BLE001 - 清理失败不影响令牌吊销
+        logger.debug("关闭远控 WS 连接失败: %s", type(exc).__name__)
 
 
 async def get_current_user(db: aiosqlite.Connection, token: str) -> dict:

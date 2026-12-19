@@ -108,6 +108,23 @@ export function useRemoteSessionSync(): void {
           message: String(data.message || '本机终端启动失败'),
         });
       }),
+      // v1.12.0：本机活跃远控会话（被控端 B，审查 M7）
+      onBridgeEvent('remote_terminal.host_sessions', (payload) => {
+        const data = asRecord(payload);
+        const sessions = Array.isArray(data.sessions) ? data.sessions : [];
+        useRemoteStore.getState().setHostSessions(sessions as Array<Record<string, unknown>>);
+      }),
+      // v1.12.0：同账号在线设备列表（controller WS 推送）
+      onBridgeEvent('remote_terminal.devices', (payload) => {
+        const data = asRecord(payload);
+        const devices = Array.isArray(data.devices) ? data.devices : [];
+        useRemoteStore.getState().setOnlineDevices(
+          devices as Array<{
+            device_id: string; name: string; platform: string;
+            app_version: string; can_host_terminal: boolean;
+          }>,
+        );
+      }),
     ];
     return () => offs.forEach((off) => off());
   }, []);

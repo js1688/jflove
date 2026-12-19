@@ -212,7 +212,7 @@ class SettingsPage extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _InfoRow(label: '版本', value: 'v1.11.6'),
+                _InfoRow(label: '版本', value: 'v1.12.0'),
                 const SizedBox(height: 6),
                 Text(
                   '私有文档 & 笔记管理系统',
@@ -1076,7 +1076,7 @@ class _AccountSecurityCardState extends ConsumerState<AccountSecurityCard> {
     await _logoutToLogin('密码已修改，请使用新密码重新登录');
   }
 
-  /// 开启两步验证向导（成功后刷新状态；不需要清会话）
+  /// 开启两步验证向导（v1.12.0：开启成功后服务端吊销全部令牌 → 清会话回登录页）
   Future<void> _onBeginTotpSetup() async {
     final enabled = await showDialog<bool>(
       context: context,
@@ -1085,8 +1085,7 @@ class _AccountSecurityCardState extends ConsumerState<AccountSecurityCard> {
           TotpSetupDialog(service: ref.read(userServiceProvider)),
     );
     if (enabled != true || !mounted) return;
-    await _loadStatus();
-    if (mounted) _showSuccessSnackBar(context, '两步验证已开启');
+    await _logoutToLogin('两步验证已开启，全部设备已下线，请重新登录');
   }
 
   /// 重置两步验证（验当前密码；成功后服务端吊销全部令牌 → 清会话回登录页）

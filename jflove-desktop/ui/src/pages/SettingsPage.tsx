@@ -34,7 +34,6 @@ import {
   type IconName,
 } from '../components/ui';
 import { ServerUrlInput } from '../components/desktop/ServerUrlInput';
-import { callBridge } from '../utils/desktop-bridge';
 import {
   ShortcutsSettingsDialog,
   formatBindingForDisplay,
@@ -42,6 +41,8 @@ import {
 } from '../components/scratch/ShortcutsSettingsDialog';
 import { FileAssocSettings } from '../components/scratch/FileAssocSettings';
 import { scratchService } from '../services/scratch-service';
+import { remoteTermService } from '../services/remote-service';
+import { useRemoteStore } from '../stores/remote-store';
 import type { VirtualDisk } from '../types/models';
 
 /**
@@ -108,30 +109,40 @@ export function SettingsPage() {
   // 移动端「修改服务器地址」底部弹窗
   const [showServerSheet, setShowServerSheet] = useState(false);
 
-  // 本地存储加密状态（v1.11.2）：数据源是 Python 桥的 security.localEncryptionStatus
-  const [encReport, setEncReport] = useState<LocalEncryptionReport | null>(null);
   // v1.11.4 P2-8：草稿是明文，提供一键清空入口
   const [showClearDrafts, setShowClearDrafts] = useState(false);
-  const [encLoading, setEncLoading] = useState(false);
-  const [encError, setEncError] = useState<string | null>(null);
-
-  const loadEncryptionStatus = async () => {
-    setEncLoading(true);
-    setEncError(null);
-    try {
-      setEncReport(await callBridge<LocalEncryptionReport>(
-        'security', 'localEncryptionStatus', {},
-      ));
-    } catch (e) {
-      setEncError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setEncLoading(false);
-    }
-  };
+  // v1.12.0：本机「允许同账号设备远程打开本机终端」开关（本地配置，默认开启）
+  const [allowRemoteTerminal, setAllowRemoteTerminal] = useState(true);
+  const [remoteTermBusy, setRemoteTermBusy] = useState(false);
+  const hostSessions = useRemoteStore((s) => s.hostSessions);
+  const setHostSessions = useRemoteStore((s) => s.setHostSessions);
 
   useEffect(() => {
-    void loadEncryptionStatus();
-  }, []);
+    void remoteTermService
+      .allowGet()
+      .then((r) => setAllowRemoteTerminal(Boolean(r.allowed)))
+      .catch(() => undefined);
+    // 本机活跃远控会话（审查 M7：B 端可见 + 一键断开）
+    void remoteTermService
+      .hostSessions()
+      .then((r) => setHostSessions(r.sessions ?? []))
+      .catch(() => undefined);
+  }, [setHostSessions]);
+
+  const toggleRemoteTerminal = async (allowed: boolean) => {
+    setRemoteTermBusy(true);
+    try {
+      const r = await remoteTermService.allowSet(allowed);
+      setAllowRemoteTerminal(Boolean(r.allowed));
+      toast.success(
+        allowed ? '已允许同账号设备远程打开本机终端' : '已关闭远程终端；已连接的会话已断开',
+      );
+    } catch (e) {
+      toast.error('设置失败', e instanceof Error ? e.message : '未知错误');
+    } finally {
+      setRemoteTermBusy(false);
+    }
+  };
 
   // 保存服务端地址并重新密钥交换（需求 §2.7；对标桌面端：换地址后需重新登录）
   const handleSaveServerUrl = async () => {
@@ -310,6 +321,53 @@ export function SettingsPage() {
           </div>
         </Section>
 
+        {/* v1.12.0：同账号远程终端（本机开关，默认开启、无人值守；本地配置） */}
+        <Section icon="terminal" title="远程连接">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <div className="text-[13px] font-medium">允许同账号设备远程打开本机终端</div>
+              <div className="mt-0.5 text-[11.5px] leading-relaxed text-muted">
+                默认开启：只要本机登录会话有效，同账号的其他设备就能在「远程连接 → 在线设备」里打开本机终端（无人值守）。
+                开关只保存在本机，关闭后已连接的远控会话立即断开。
+              </div>
+            </div>
+            <Switch
+              checked={allowRemoteTerminal}
+              disabled={remoteTermBusy}
+              onChange={(value) => void toggleRemoteTerminal(value)}
+              label="允许同账号设备远程打开本机终端"
+            />
+          </div>
+          {hostSessions.length > 0 && (
+            <div className="mt-3 border-t border-line-subtle pt-3">
+              <div className="mb-1.5 text-[12px] font-medium text-muted">
+                当前活跃的远控会话（{hostSessions.length}）
+              </div>
+              {hostSessions.map((sess) => (
+                <div key={String(sess.session_id || '')}
+                  className="flex items-center gap-2 py-1 text-[12px]">
+                  <span className="min-w-0 flex-1 truncate text-fg">
+                    {String(sess.name || sess.controller_device_id || '未知设备')}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      void remoteTermService
+                        .hostSessionClose(String(sess.session_id || ''))
+                        .then(() => remoteTermService.hostSessions())
+                        .then((r) => setHostSessions(r.sessions ?? []))
+                        .catch(() => undefined);
+                    }}
+                  >
+                    断开
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </Section>
+
         <Section icon={isPC ? undefined : 'user'} title="账号">
           <div className="mb-1 text-[13px] text-fg">
             {username}{' '}
@@ -335,67 +393,6 @@ export function SettingsPage() {
           >
             退出登录
           </Button>
-        </Section>
-
-        {/* v1.11.2 本地存储加密（需求 FR-3）：算法 / 密钥来源 / 文件数 / 路径 + 重新检测 */}
-        <Section icon="locked" title="本地存储加密">
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0 text-[11.5px] leading-relaxed text-subtle">
-              {encReport
-                ? encReport.ok
-                  ? '全部配置文件均为密文信封且可正常解密'
-                  : (encReport.undecryptable_files?.length ?? 0) > 0
-                    ? `${encReport.undecryptable_files?.length} 个文件无法解密（密钥不匹配或文件损坏）`
-                    : `${encReport.plaintext_files.length} 个配置文件仍是明文，建议重新启动以触发迁移`
-                : encLoading
-                  ? '正在检测…'
-                  : '尚未检测'}
-            </div>
-            <Button size="sm" icon="refresh" loading={encLoading} onClick={() => void loadEncryptionStatus()}>
-              重新检测
-            </Button>
-          </div>
-
-          {encError && (
-            <div className="mt-2 text-[11.5px] text-danger-700" role="alert">
-              检测失败：{encError}
-            </div>
-          )}
-
-          {encReport && (
-            <>
-              <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11.5px]">
-                <div className="text-subtle">加密算法</div>
-                <div className="text-fg">AES-256-GCM</div>
-                <div className="text-subtle">密钥来源</div>
-                <div className="text-fg">{dekSourceLabel(encReport.dek_source)}</div>
-                <div className="text-subtle">已加密文件</div>
-                <div className="text-fg">{encReport.files.filter(f => f.encrypted).length} 个</div>
-                <div className="text-subtle">明文文件</div>
-                <div className={encReport.ok ? 'text-fg' : 'text-danger-700'}>
-                  {encReport.plaintext_files.length} 个
-                </div>
-                <div className="text-subtle">存储路径</div>
-                <div className="break-all text-fg">{encReport.storage_dir}</div>
-              </div>
-              {encReport.plaintext_files.length > 0 && (
-                <div className="mt-2 break-all rounded-md border border-danger-500/25 bg-danger-50 px-3 py-2 text-[11px] text-danger-700">
-                  明文文件：{encReport.plaintext_files.join('、')}
-                </div>
-              )}
-              {(encReport.undecryptable_files?.length ?? 0) > 0 && (
-                <div className="mt-2 break-all rounded-md border border-danger-500/25 bg-danger-50 px-3 py-2 text-[11px] text-danger-700" role="alert">
-                  <div className="font-medium">以下文件无法解密（数据可能不可恢复）</div>
-                  <div className="mt-1">{encReport.undecryptable_files?.join('、')}</div>
-                  <div className="mt-1">请勿清空密钥；可尝试从服务端恢复 DEK 后重新检测。</div>
-                </div>
-              )}
-              <div className="mt-2 text-[10.5px] leading-relaxed text-subtle">
-                草稿目录（scratch）与本地 SQLite 索引不参与加密（需求 §5 决策）。
-                检测时间：{new Date(encReport.checked_at).toLocaleString('zh-CN')}
-              </div>
-            </>
-          )}
         </Section>
 
         {/* 管理面板入口（仅移动端显示；PC 端侧边栏已有入口，避免重复） */}
@@ -632,39 +629,6 @@ export function SettingsPage() {
       )}
     </div>
   );
-}
-
-/** 本地存储加密报告（Python 侧 `local_crypto.storage_encryption_report()` 的投影） */
-interface LocalEncryptionFile {
-  name: string;
-  encrypted: boolean;
-  bytes: number;
-}
-
-interface LocalEncryptionReport {
-  ok: boolean;
-  dek_source: string;
-  files: LocalEncryptionFile[];
-  plaintext_files: string[];
-  /** 信封形态但**无法解密**（密钥不匹配/文件损坏）—— 复核 G-8 */
-  undecryptable_files?: string[];
-  excluded: string[];
-  storage_dir: string;
-  checked_at: string;
-}
-
-/** DEK 来源 → 界面文案 */
-function dekSourceLabel(source: string): string {
-  switch (source) {
-    case 'keyring':
-      return '操作系统密钥库（keyring）';
-    case 'local-file':
-      return '本地密钥文件（storage/.local-dek，权限 0600）';
-    case 'none':
-      return '不可用（请检查系统密钥库）';
-    default:
-      return source;
-  }
 }
 
 /** 将秒数格式化为可读时长（如 29 天 23 小时 59 分） */

@@ -379,3 +379,20 @@ jflove-server/
   `upload_orphan_ttl_hours`、`upload_max_sessions_per_user`、`upload_merge_concurrency`、
   `upload_chunk_concurrency`；管理员可 `POST /api/v1/config/cleanup` 立即清理。
 - 无数据库 DDL；发布时 `scripts/check_db_schema.py` 仍须退出码 0。
+
+
+## 同账号设备远程终端（v1.12.0）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/v1/remote/devices/report` | 上报本机在线设备元数据（加密信封） |
+| POST | `/api/v1/remote/devices/list` | 本账号在线设备列表（仅 online 项） |
+| POST | `/api/v1/remote/devices/offline` | 标记离线并立即结束该设备参与的远控会话 |
+| WS | `/api/v1/remote/ws` | 握手 `X-Session-ID` + 首帧加密 `hello`，中继 host/controller 帧 |
+
+- 连接注册表按 `(device_id, role)` 分桶（同机 host/controller 共用 device_id）；会话归属校验
+  `peer_of(session_id, user_id, device_id, role)`，跨账号注入被拒。
+- 登出 / 改密 / TOTP 变更 / 禁用 / 删除会调用 `close_user_connections` 关闭该用户远控 WS（code 4401）。
+- 设备/会话元数据落 `remote_devices` / `remote_terminal_sessions`（只记 started_at/ended_at，不存内容）；
+  新增脚本 `jflove-db/migrate-1.12.0.sql` / `rollback-1.12.0.sql`。
+- 会话密钥过期 401 带 `X-JFLove-Session-Expired: 1`（仅布尔头）；CORS `expose_headers` 已暴露该头。

@@ -48,6 +48,7 @@ const KIND_LABEL: Record<SessionTab['kind'], string> = {
   local: '本机',
   ssh: 'SSH',
   sftp: 'SFTP',
+  remote_term: '远程终端',
 };
 
 /** 终端类型标签（本机由 Python 侧强制 `xterm-256color`；SSH 默认同值） */

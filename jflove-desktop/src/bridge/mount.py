@@ -140,15 +140,39 @@ def _h_mount_reconcile(p: dict) -> dict:
 
 
 def _h_mount_files(p: dict) -> dict:
-    """列出挂载点的文件与缓存状态"""
+    """
+    列出挂载点的文件与缓存状态（v1.12.0 支持分页/目录/搜索/状态筛选）。
+
+    兼容旧调用：不带 `dir_path/query/state/offset/limit` 时返回全量 `files`
+    （与旧版一模一样的响应形状）；带任一筛选/分页参数时返回分页结果
+    `{files, total, offset, limit, dir_path, query, state}`。
+    """
     mount = mount_service.get_mount(str(p["mount_id"]))
-    return {"files": mount_sync_service.list_files(mount)}
+    paged = any(
+        key in p for key in ("dir_path", "query", "state", "offset", "limit")
+    )
+    if not paged:
+        return {"files": mount_sync_service.list_files(mount)}
+    return mount_sync_service.list_files_page(
+        mount,
+        dir_path=str(p.get("dir_path") or ""),
+        query=str(p.get("query") or ""),
+        state=str(p.get("state") or ""),
+        offset=int(p.get("offset") or 0),
+        limit=int(p.get("limit") or 100),
+    )
 
 
 def _h_mount_download(p: dict) -> dict:
-    """把远端文件下载到本地缓存目录"""
+    """把远端文件下载到本地缓存目录（统一走传输任务）"""
     mount = mount_service.get_mount(str(p["mount_id"]))
     return mount_sync_service.download_file(mount, str(p.get("rel_path", "")))
+
+
+def _h_mount_retry(p: dict) -> dict:
+    """重试一个下载失败的文件（v1.12.0）"""
+    mount = mount_service.get_mount(str(p["mount_id"]))
+    return mount_sync_service.retry_download(mount, str(p.get("rel_path", "")))
 
 
 def _h_mount_release(p: dict) -> dict:
@@ -175,6 +199,7 @@ HANDLERS: dict[str, dict[str, Callable[[dict], Any]]] = {
         "reconcile": _h_mount_reconcile,
         "files": _h_mount_files,
         "download": _h_mount_download,
+        "retry": _h_mount_retry,
         "release": _h_mount_release,
         "status": _h_mount_status,
     },

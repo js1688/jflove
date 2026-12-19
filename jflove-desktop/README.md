@@ -326,6 +326,34 @@ password     → 网关认为公钥还没过 ⇒ 拒绝，只列 publickey
 - **多标签隔离**：传输事件带 `session_id`，每个 `SftpView` 只处理本会话事件（避免在别的标签里建行/刷新）。
 - **目录等待有界**：共享传输持锁时，目录加载最多等 45s 后给「有文件正在传输…」提示，不再无限转圈。
 
+## v1.12.0：云盘挂载统一传输 · 同账号远程终端
+
+### 云盘挂载
+
+- **下载统一进传输任务**：FUSE 水合 / 手动预取 / 重试都经 `transfer_manager.submit_download`
+  （`_ensure_download_task` 按 `mount_id + rel_path` 单飞；并发同文件复用同一任务）。
+- **失败态**：下载失败写 `_download_failed` → 列表显示「失败（下载）+ 原因」并可「重试下载」，
+  不再回落「在线」；`cached=false`。CfAPI 区间水合不进任务列表（OS 按字节范围回调），
+  但失败同样记失败态并保留重试。
+- **挂载页重设计**：左侧挂载点列表；右侧目录式文件浏览（进入目录 / 返回上级）+ 搜索 +
+  状态筛选 + 分页（每页 100）；15s 低频兜底；传输中只留一处汇总入口跳「传输任务」页。
+- **桥**：`mount.files` 支持分页参数（`dir_path/query/state/offset/limit`），旧调用保持兼容；
+  新增 `mount.retry`；`bridge/transfer.py` 改为绑定全局 `transfer_manager` 单例。
+
+### 同账号设备远程终端
+
+- **在线设备**：`RemotePage` 左侧树新增「在线设备」根节点；单击一台设备即打开其终端
+  （新标签会话，类型 `remote_term`）。
+- **默认允许、无人值守**：设置 → 远程连接 的开关「允许同账号设备远程打开本机终端」默认开启
+  （本地配置 `storage/remote_terminal.json`，经 `local_crypto` 加密）。关闭后立即断开主机 WS
+  并让服务端结束其会话；本机可查看活跃远控会话并「断开」。
+- **协议**：`/api/v1/remote/ws`，握手 `X-Session-ID` + 首帧加密 hello；帧用既有 ECDH 会话密钥
+  ChaCha20-Poly1305 加密（服务端解密后按目标连接重新加密转发，路线 A，不新增算法/长期密钥）。
+  控制端 20s 加密 ping 保活（服务端 60s 超时）。
+- **会话续期**：Python 心跳每 60s 检查 → Access 到期续约 + 会话密钥 20h 主动刷新（带 `refresh=true`
+  与旧会话 `proof`）；HTTP 401 带 `X-JFLove-Session-Expired` 头时静默重新 key-exchange 重发。
+- **设置归位**：本地存储加密卡片从设置页移入「安全状态」页；开启 TOTP 成功后清会话回登录页。
+
 ## 技术架构
 
 ### 框架与组件
@@ -666,7 +694,7 @@ jflove-desktop/
   （状态报告标 `keyring_required=true` 且 `ok=false`）。
 - **启动自动迁移**：`src/main.py` 在旧数据迁移后调用
   `migrate_storage_files(LOCAL_STORAGE_DIR)`，把遗留明文 JSON 就地转密文（幂等，失败只告警）。
-- **状态可验证**：设置页「账号」→「本地存储加密」展示算法 / 密钥来源 / 已加密文件数 /
+- **状态可验证**：安全状态页「本地存储加密」展示算法 / 密钥来源 / 已加密文件数 /
   明文数 / 存储路径，并可「重新检测」；数据源是桥 `security.localEncryptionStatus`，
   另有 `security.localEncryptionSelfTest` 做临时文件加解密自检。
 - **账号安全**：设置页「账号」内提供自助修改密码、开启两步验证（二维码 + Base32 密钥 →

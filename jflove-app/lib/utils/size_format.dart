@@ -1,6 +1,6 @@
 /// 容量 / 文件大小的统一格式化（v1.10.26，R1）
 ///
-/// 背景：`transfer_page.dart` / `repair_center_page.dart` / `remote_terminal_page.dart`
+/// 背景：`transfer_page.dart` / `repair_center_page.dart`
 /// 各写了一份 `_formatSize`，单位阈值略有差异，且**都不处理"取不到"的情况**
 /// —— 服务端下发 null 时会被当成 0 显示成 `0 B`，误导用户（R1 要求渲染 `—`）。
 ///

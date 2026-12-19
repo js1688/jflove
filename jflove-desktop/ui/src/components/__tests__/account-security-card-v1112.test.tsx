@@ -205,7 +205,9 @@ describe('开启两步验证三步流程', () => {
     expect(await screen.findByText('请立即保存以下恢复码')).toBeTruthy();
     expect(container.querySelectorAll('code').length).toBe(8);
     fireEvent.click(screen.getByRole('button', { name: '我已保存恢复码' }));
-    await waitFor(() => expect(serviceMock.getMyTotpStatus).toHaveBeenCalledTimes(2));
+    // v1.12.0：开启 TOTP 后服务端吊销全部令牌 → 当前设备也清会话回登录页
+    await waitFor(() => expect(authState.logout).toHaveBeenCalled());
+    expect(clearSessionMock).toHaveBeenCalled();
   });
 
   it('验证码格式非法：本地拦截，不调用确认接口', async () => {

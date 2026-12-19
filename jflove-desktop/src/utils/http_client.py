@@ -422,6 +422,18 @@ class HttpClient:
         resp = send_fn()
         if resp.status_code != 401:
             return resp
+        # v1.12.0：服务端在「会话密钥已过期、无法加密 401 detail」时回
+        # `X-JFLove-Session-Expired: 1` 布尔头；据此仍能识别 ECDH 过期并静默重建。
+        if str(resp.headers.get("X-JFLove-Session-Expired", "")) == "1":
+            try:
+                resp.close()
+            except Exception:
+                pass
+            logger.info("检测到会话密钥已过期（X-JFLove-Session-Expired），触发静默重建")
+            ok = self._try_resync_ecdh()
+            if not ok:
+                return send_fn()
+            return send_fn()
         detail = self._extract_error_detail(resp, path)
         if not _is_ecdh_session_error(detail):
             # JWT 类 401：先尝试用 refresh token 续约一次再重发（v1.11.3）。

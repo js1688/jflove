@@ -239,3 +239,48 @@ export const localTermService = {
       { session_id: sessionId },
     ),
 };
+
+// ── 同账号设备远程终端（v1.12.0） ──
+
+export interface OnlineDevice {
+  device_id: string;
+  name: string;
+  platform: string;
+  app_version: string;
+  can_host_terminal: boolean;
+}
+
+export interface RemoteTermOpenResult {
+  session_id: string;
+  remote_session_id: string;
+  port: number;
+  token: string;
+}
+
+export const remoteTermService = {
+  /** 当前同账号在线设备（controller WS 推送的缓存） */
+  devices: () =>
+    callBridge<{ devices: OnlineDevice[] }>('remote_term', 'devices_list'),
+  /** 打开某在线设备的远程终端（result.session_id 是本地终端会话 ID） */
+  openDevice: (deviceId: string, cols = 80, rows = 24) =>
+    callBridge<RemoteTermOpenResult>('remote_term', 'open_device', {
+      device_id: deviceId,
+      cols,
+      rows,
+    }),
+  /** 读本机「允许同账号设备远程打开本机终端」开关（本地配置） */
+  allowGet: () => callBridge<{ allowed: boolean }>('remote_term', 'allow_get'),
+  /** 写本机开关；关闭时立即断开已建立的远控会话 */
+  allowSet: (allowed: boolean) =>
+    callBridge<{ allowed: boolean }>('remote_term', 'allow_set', { allowed }),
+  /** 登录/恢复后确保连接已建立 */
+  sync: () => callBridge<{ ok: boolean }>('remote_term', 'sync'),
+  /** 关闭远程终端标签时通知远端关闭会话 */
+  closeSession: (sessionId: string) =>
+    callBridge<{ ok: boolean }>('remote_term', 'session_close', { session_id: sessionId }),
+  /** 本机当前活跃的远控会话（被控端 B 可见 + 一键断开） */
+  hostSessions: () =>
+    callBridge<{ sessions: Array<Record<string, unknown>> }>('remote_term', 'host_sessions'),
+  hostSessionClose: (sessionId: string) =>
+    callBridge<{ ok: boolean }>('remote_term', 'host_session_close', { session_id: sessionId }),
+};

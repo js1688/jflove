@@ -100,6 +100,25 @@ export interface MountInput {
   local_path: string;
 }
 
+/** 挂载文件分页结果（v1.12.0） */
+export interface MountFilesPage {
+  files: MountFile[];
+  total: number;
+  offset: number;
+  limit: number;
+  dir_path: string;
+  query: string;
+  state: string;
+}
+
+export interface MountFilesQuery {
+  dir_path?: string;
+  query?: string;
+  state?: string;
+  offset?: number;
+  limit?: number;
+}
+
 export const mountService = {
   /** 列出全部挂载点（含状态；首次调用会触发旧同步配置迁移） */
   list: async (): Promise<MountInfo[]> => {
@@ -134,13 +153,34 @@ export const mountService = {
   reconcile: (mountId: string): Promise<{ applied: number; deleted: number; latest_rev: number }> =>
     callBridge('mount', 'reconcile', { mount_id: mountId }),
 
-  /** 列出文件与缓存状态 */
+  /** 列出文件与缓存状态（全量；兼容旧调用） */
   files: async (mountId: string): Promise<MountFile[]> => {
     const resp = await callBridge<{ files: MountFile[] }>('mount', 'files', {
       mount_id: mountId,
     });
     return resp.files ?? [];
   },
+
+  /** 分页列文件（v1.12.0：目录式浏览/搜索/状态筛选，大目录不一次拉全量） */
+  filesPage: async (mountId: string, query: MountFilesQuery = {}): Promise<MountFilesPage> => {
+    const resp = await callBridge<MountFilesPage>('mount', 'files', {
+      mount_id: mountId,
+      ...query,
+    });
+    return {
+      files: resp.files ?? [],
+      total: resp.total ?? 0,
+      offset: resp.offset ?? 0,
+      limit: resp.limit ?? 100,
+      dir_path: resp.dir_path ?? '',
+      query: resp.query ?? '',
+      state: resp.state ?? '',
+    };
+  },
+
+  /** 重试一个下载失败的文件（v1.12.0） */
+  retry: (mountId: string, relPath: string): Promise<{ task_id: string; local_path: string }> =>
+    callBridge('mount', 'retry', { mount_id: mountId, rel_path: relPath }),
 
   /** 预取到本地（读取挂载目录时会自动触发，界面不再暴露入口） */
   download: (mountId: string, relPath: string): Promise<{ task_id: string; local_path: string }> =>

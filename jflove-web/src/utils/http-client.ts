@@ -273,6 +273,15 @@ async function handle401AndRetry<T>(
     ? (await tryDecryptError(response, sessionKey, path))?.detail || ''
     : await extractErrorDetail(response);
 
+  // v1.12.0：服务端在会话密钥已过期、无法加密 detail 时回 `X-JFLove-Session-Expired: 1`
+  if (response.headers.get('X-JFLove-Session-Expired') === '1') {
+    await resyncSession();
+    if (method === 'GET') {
+      return getQueryEncrypted<T>(path, body);
+    }
+    return encryptedRequest<T>(method, path, body, extraHeaders);
+  }
+
   // 检查是否为 ECDH 会话过期类 401 → 静默续约后重发
   if (ECDH_401_PATTERNS.some(p => detail.includes(p))) {
     await resyncSession();
@@ -579,7 +588,8 @@ async function downloadStream(
         const errDetail = sessionKey
           ? (await tryDecryptError(response, sessionKey, path))?.detail || ''
           : await extractErrorDetail(response);
-        if (ECDH_401_PATTERNS.some(p => errDetail.includes(p))) {
+        if (response.headers.get('X-JFLove-Session-Expired') === '1'
+            || ECDH_401_PATTERNS.some(p => errDetail.includes(p))) {
           await resyncSession();
           return downloadStream(path, body, options);
         }

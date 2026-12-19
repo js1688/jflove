@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import {
   localTermService,
   remoteService,
+  remoteTermService,
   type RemoteConnectionDetail,
   type RemoteConnectionInput,
   type RemoteConnectionSummary,
@@ -15,7 +16,7 @@ import {
 export type SessionStatus = 'connecting' | 'ready' | 'failed' | 'closed';
 
 /** 会话类型：ssh 有终端+文件；sftp 只有文件；local 只有终端 */
-export type SessionKind = 'ssh' | 'sftp' | 'local';
+export type SessionKind = 'ssh' | 'sftp' | 'local' | 'remote_term';
 
 /**
  * 需要用户回答的会话提示（主机指纹 / 键盘交互）。
@@ -78,6 +79,14 @@ interface RemoteState {
     connection: Pick<RemoteConnectionSummary, 'id' | 'name' | 'host' | 'username' | 'mode'>,
   ) => Promise<void>;
   openLocalSession: (profileId: number, title: string) => Promise<void>;
+  /** 打开某在线设备的远程终端（v1.12.0） */
+  openRemoteTerminal: (device: { device_id: string; name: string }) => Promise<void>;
+  /** 同账号在线设备（来自 controller WS 推送） */
+  onlineDevices: Array<{ device_id: string; name: string; platform: string; app_version: string; can_host_terminal: boolean }>;
+  setOnlineDevices: (devices: Array<{ device_id: string; name: string; platform: string; app_version: string; can_host_terminal: boolean }>) => void;
+  /** 本机活跃的远控会话（v1.12.0 审查 M7：B 端可见/可断开） */
+  hostSessions: Array<Record<string, unknown>>;
+  setHostSessions: (sessions: Array<Record<string, unknown>>) => void;
   closeTab: (id: string) => Promise<void>;
   /**
    * 会话结束后处理标签（v1.10.10）。
@@ -118,6 +127,8 @@ export const useRemoteStore = create<RemoteState>((set, get) => ({
   tabs: [],
   activeTabId: null,
   pendingPrompts: [],
+  onlineDevices: [],
+  hostSessions: [],
 
   load: async () => {
     set({ loading: true, error: '' });
@@ -232,8 +243,30 @@ export const useRemoteStore = create<RemoteState>((set, get) => ({
       });
   },
 
+  setOnlineDevices: (devices) => set({ onlineDevices: devices }),
+  setHostSessions: (sessions) => set({ hostSessions: sessions }),
+
+  openRemoteTerminal: async (device) => {
+    const result = await remoteTermService.openDevice(device.device_id, 80, 24);
+    const tab: SessionTab = {
+      id: result.session_id,
+      kind: 'remote_term',
+      connectionId: 0,
+      title: device.name || device.device_id,
+      subtitle: `同账号设备 ${device.device_id.slice(0, 8)}…`,
+      port: result.port,
+      token: result.token,
+      status: 'ready',
+      view: 'terminal',
+      jumpChain: [],
+      message: '',
+    };
+    set((state) => ({ tabs: [...state.tabs, tab], activeTabId: tab.id }));
+  },
+
   closeTab: async (id) => {
-    if (!get().tabs.some((item) => item.id === id)) return;
+    const tab = get().tabs.find((item) => item.id === id);
+    if (!tab) return;
     // 先摘标签再关 Python 会话：手动关闭触发的 closed 事件不能再算「自动结束」，
     // 否则会多弹一次「会话已结束」toast（事件到达时已查不到标签）。
     get().dropPrompts(id);
@@ -243,6 +276,9 @@ export const useRemoteStore = create<RemoteState>((set, get) => ({
       await remoteService.closeSession(id);
     } catch {
       // 关闭失败不阻塞 UI
+    }
+    if (tab.kind === 'remote_term') {
+      void remoteTermService.closeSession(id).catch(() => undefined);
     }
   },
 

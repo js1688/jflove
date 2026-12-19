@@ -15,6 +15,16 @@ from src.utils.password_policy import validate_password
 logger = get_logger(__name__)
 
 
+async def _close_remote_terminal_ws(user_id: int) -> None:
+    """吊销令牌时一并关闭该用户的远控 WS 长连接（v1.12.0 审查 S3）"""
+    try:
+        from src.services import remote_terminal_service as _relay
+
+        await _relay.close_user_connections(int(user_id))
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("关闭远控 WS 连接失败: %s", type(exc).__name__)
+
+
 async def list_users(db: aiosqlite.Connection) -> list[dict]:
     """
     获取所有用户列表（不含密码哈希），并随列表返回每个用户的 TOTP 状态。
@@ -119,6 +129,7 @@ async def update_password(
     # 手段 = 递增 token_version（让全部 Access Token 失效）+ 吊销全部 refresh token。
     await user_repository.bump_token_version(db, user_id)
     await refresh_token_repository.revoke_all_for_user(db, user_id)
+    await _close_remote_terminal_ws(user_id)
     logger.info("用户密码已更新并吊销全部令牌: id=%d", user_id)
 
 
@@ -144,6 +155,7 @@ async def set_enabled(
         # 否则该用户手里的旧令牌会一直有效到自然过期（最长 1 小时）。
         await user_repository.bump_token_version(db, user_id)
         await refresh_token_repository.revoke_all_for_user(db, user_id)
+        await _close_remote_terminal_ws(user_id)
         logger.info("用户已禁用并吊销全部令牌: id=%d", user_id)
 
 
@@ -167,6 +179,7 @@ async def delete_user(db: aiosqlite.Connection, user_id: int) -> None:
     await user_repository.soft_delete(db, user_id)
     await user_repository.bump_token_version(db, user_id)
     await refresh_token_repository.revoke_all_for_user(db, user_id)
+    await _close_remote_terminal_ws(user_id)
     logger.info("用户已删除并吊销全部令牌: id=%d", user_id)
 
 
@@ -207,6 +220,7 @@ async def reset_totp(
     await user_repository.clear_totp(db, user_id)
     await user_repository.bump_token_version(db, user_id)
     await refresh_token_repository.revoke_all_for_user(db, user_id)
+    await _close_remote_terminal_ws(user_id)
     logger.info(
         "已重置用户 TOTP: id=%d（原状态 enabled=%s, required=%s）",
         user_id, was_enabled, still_required,
@@ -274,6 +288,7 @@ async def change_own_password(
     await user_repository.update_password(db, user_id, password_hash)
     await user_repository.bump_token_version(db, user_id)
     await refresh_token_repository.revoke_all_for_user(db, user_id)
+    await _close_remote_terminal_ws(user_id)
     logger.info("用户自助修改密码成功并吊销全部令牌: id=%d", user_id)
 
 
@@ -383,6 +398,11 @@ async def confirm_totp_for_logged_in_user(
         for c in recovery_codes
     ]
     await user_repository.update_totp_secret(db, user_id, sealed, json.dumps(hashes))
+    # v1.12.0：认证方式变更（开启 TOTP）属于安全事件 —— 与改密 / 重置 TOTP 一致，
+    # 递增 token_version 并吊销全部 refresh token，全部设备必须重新登录。
+    await user_repository.bump_token_version(db, user_id)
+    await refresh_token_repository.revoke_all_for_user(db, user_id)
+    await _close_remote_terminal_ws(user_id)
     auth_service._consume_challenge(challenge_token)
-    logger.info("用户已自助启用 TOTP: id=%d", user_id)
+    logger.info("用户已自助启用 TOTP 并吊销全部令牌: id=%d", user_id)
     return recovery_codes

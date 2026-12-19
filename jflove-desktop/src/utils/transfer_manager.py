@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -83,6 +84,11 @@ class TransferTask:
     remote_mtime: float = 0.0
     created_at: float = field(default_factory=time.time)
     finished_at: float = 0.0
+    #: v1.12.0：工作线程结束信号（给「同步等待型」调用方用，如 FUSE/CfAPI 水合）
+    #: 不依赖 Qt 事件循环投递 `task_updated`，可在任意线程 wait。
+    done_event: threading.Event = field(default_factory=threading.Event)
+    #: v1.12.0：工作线程结束时记录的结果 completed/failed/cancelled（跨线程读取）
+    result_status: str = ""
 
     @property
     def percent(self) -> int:
@@ -124,21 +130,31 @@ class _TransferWorker(QThread):
             else:
                 self._do_download()
             if self._cancelled:
+                self._task.result_status = "cancelled"
                 self.cancelled.emit(self._task.id)
             else:
+                self._task.result_status = "completed"
                 self.completed.emit(self._task.id)
         except _CancelledError:
+            self._task.result_status = "cancelled"
             self.cancelled.emit(self._task.id)
         except ValueError as e:
             # file_service 用 ValueError 表示用户取消
             if "取消" in str(e):
+                self._task.result_status = "cancelled"
                 self.cancelled.emit(self._task.id)
             else:
+                self._task.result_status = "failed"
+                self._task.error = str(e)
                 logger.error("传输任务异常 %s: %s", self._task.id, e)
                 self.failed.emit(self._task.id, str(e))
         except Exception as e:
+            self._task.result_status = "failed"
+            self._task.error = str(e)
             logger.error("传输任务异常 %s: %s", self._task.id, e)
             self.failed.emit(self._task.id, str(e))
+        finally:
+            self._task.done_event.set()
 
     # ── 内部任务执行 ────────────────────────────────
 
@@ -280,12 +296,16 @@ class TransferManager(QObject):
             worker.request_cancel()
         else:
             task.status = TaskStatus.CANCELLED
+            task.result_status = "cancelled"
             task.finished_at = time.time()
+            # 审查 S5：pending 任务没有工作线程，必须在此 set done_event，
+            # 否则 wait_for_task() 的调用方（FUSE 水合）会永久阻塞。
+            task.done_event.set()
             self.task_updated.emit(task_id)
             self._try_dispatch()
 
-    def clear_finished(self) -> None:
-        """清除所有已结束（成功/失败/取消）的任务"""
+    def clear_finished(self) -> int:
+        """清除所有已结束（成功/失败/取消）的任务，返回清除数量"""
         finished = [
             tid for tid, t in self._tasks.items()
             if t.status in (TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED)
@@ -295,6 +315,32 @@ class TransferManager(QObject):
             if tid in self._task_order:
                 self._task_order.remove(tid)
             self.task_removed.emit(tid)
+        return len(finished)
+
+    def wait_for_task(self, task_id: str, timeout: float | None = None) -> str:
+        """
+        同步等待某个任务结束（v1.12.0：给阻塞水合回调使用）。
+
+        不依赖 Qt 事件循环（工作线程在结束时自行 set `done_event`），
+        因此可以安全地在 FUSE / CfAPI 回调线程中调用。
+
+        :param task_id: 任务 ID
+        :param timeout: 最长等待秒数（None = 不限）
+        :returns: completed / failed / cancelled / missing（任务已不存在）
+        """
+        task = self._tasks.get(task_id)
+        if task is None:
+            return "missing"
+        if not task.done_event.wait(timeout):
+            raise TimeoutError("等待传输任务超时")
+        return task.result_status or (
+            "cancelled" if task.status == TaskStatus.CANCELLED else
+            "failed" if task.status == TaskStatus.FAILED else "completed"
+        )
+
+    def get_task(self, task_id: str) -> TransferTask | None:
+        """按任务 ID 取任务对象（可能为 None，供等待方读 error）"""
+        return self._tasks.get(task_id)
 
     def stats(self) -> dict[str, int]:
         """统计各状态任务数量，便于 UI 显示概览"""

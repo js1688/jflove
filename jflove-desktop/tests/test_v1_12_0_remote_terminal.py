@@ -1,0 +1,164 @@
+"""
+v1.12.0 桌面端远程终端 / 会话恢复链 回归测试（不联网，不起真实 WS 线程）
+"""
+
+from __future__ import annotations
+
+
+def test_远程终端配置路径与默认值(tmp_path, monkeypatch):
+    from src.config import settings
+    from src.utils import remote_terminal_config as cfg
+
+    monkeypatch.setattr(settings, "LOCAL_STORAGE_DIR", str(tmp_path))
+    assert cfg.load_config() == {cfg.KEY_ALLOW_REMOTE_TERMINAL: True}
+    assert cfg.is_remote_terminal_allowed() is True
+
+
+def test_关闭开关立即停止host并通知服务端(tmp_path, monkeypatch):
+    from src.config import settings
+    from src.services import remote_terminal_service as svc
+    from src.utils import remote_terminal_config as cfg
+
+    monkeypatch.setattr(settings, "LOCAL_STORAGE_DIR", str(tmp_path))
+    cfg.set_remote_terminal_allowed(True)
+    calls: list[str] = []
+    # bridge handler allow_set(False) 必须调用 stop_host（立即断开）
+    import src.bridge.remote_terminal as rt
+    monkeypatch.setattr(svc, "stop_host", lambda **k: calls.append("stop_host"))
+    monkeypatch.setattr(svc, "start_controller", lambda: calls.append("start_controller"))
+    rt._h_allow_set({"allowed": False})
+    assert "stop_host" in calls
+    assert cfg.is_remote_terminal_allowed() is False
+
+
+def test_在线设备树节点已接入UI():
+    import os as _os
+
+    root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    page = open(_os.path.join(root, "ui/src/pages/remote/RemotePage.tsx"), encoding="utf-8").read()
+    assert 'label="在线设备"' in page
+    assert "openRemoteTerminal" in page
+
+
+def test_设备ID持久化与解密失败降级():
+    from src.utils.remote_terminal_ws import get_or_create_device_id
+
+    dev = get_or_create_device_id()
+    assert dev and len(dev) >= 16
+    # 第二次读取同一个 ID（缓存/落盘）
+    assert get_or_create_device_id() == dev
+
+
+def test_encrypt_decrypt_frame_roundtrip():
+    from src.utils import remote_terminal_ws as ws
+    from src.utils.session import session_manager
+
+    old_key = session_manager.session_key
+    try:
+        session_manager.session_key = b"k" * 32
+        raw = ws._encrypt_frame({"type": "ping"})
+        assert ws._decrypt_frame(raw) == {"type": "ping"}
+        session_manager.session_key = b"x" * 32
+        assert ws._decrypt_frame(raw) is None
+    finally:
+        session_manager.session_key = old_key
+
+
+def test_会话过期头被桌面http客户端识别(monkeypatch):
+    """v1.12.0：401 + X-JFLove-Session-Expired: 1 → 触发 resync 重发"""
+    from src.utils.http_client import HttpClient
+
+    client = HttpClient()
+
+    class _Resp:
+        status_code = 401
+        headers = {"X-JFLove-Session-Expired": "1"}
+
+        def close(self):
+            pass
+
+    calls = {"resync": 0, "send": 0}
+
+    def fake_resync():
+        calls["resync"] += 1
+
+    def fake_send():
+        calls["send"] += 1
+        if calls["send"] == 1:
+            return _Resp()
+        return _Resp()
+
+    monkeypatch.setattr(client, "_try_resync_ecdh", fake_resync)
+    resp = client._send_with_auto_resync(fake_send)
+    assert calls["resync"] == 1
+    assert resp.status_code == 401  # 第二次仍 401 由上层处理
+
+
+def test_pending任务取消会置done_event(qapp):
+    """审查 S5：取消 pending 任务必须 set done_event，wait_for_task 不能永久阻塞"""
+    from src.utils.transfer_manager import TaskStatus, TransferManager, TaskKind, TransferTask
+
+    old = TransferManager.MAX_CONCURRENT
+    try:
+        TransferManager.MAX_CONCURRENT = 0  # 不调度，让任务停在 pending
+        tm = TransferManager()
+        tm._tasks["t1"] = TransferTask(
+            id="t1", kind=TaskKind.DOWNLOAD, filename="a.bin", disk_id=1,
+            rel_path="a.bin", local_path="/tmp/a.bin",
+        )
+        tm._task_order.append("t1")
+        tm.cancel("t1")
+        task = tm._tasks["t1"]
+        assert task.status == TaskStatus.CANCELLED
+        assert task.done_event.is_set() is True
+        assert tm.wait_for_task("t1", timeout=0.1) == "cancelled"
+    finally:
+        TransferManager.MAX_CONCURRENT = old
+
+
+def test_本机活跃远控会话可列出并断开(monkeypatch):
+    """审查 M7：B 端 list_host_sessions / close_host_session_by_remote"""
+    from src.services import remote_terminal_service as svc
+
+    class _FakeSession:
+        def __init__(self):
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    svc.reset_for_tests()
+    fake = _FakeSession()
+    svc._host_sessions["s1"] = fake
+    svc._host_session_meta["s1"] = {
+        "session_id": "s1", "controller_device_id": "c1",
+        "name": "公司电脑", "platform": "linux", "started_at": 1.0,
+    }
+    assert [s["session_id"] for s in svc.list_host_sessions()] == ["s1"]
+    res = svc.close_host_session_by_remote("s1")
+    assert res["ok"] is True
+    assert fake.closed is True
+    assert svc.list_host_sessions() == []
+
+
+def test_被控端WS断开时关闭全部本机shell会话():
+    """审查：服务端踢下线/断线后，本机 shell 会话必须关闭（不留孤儿进程）"""
+    from src.services import remote_terminal_service as svc
+
+    class _FakeSession:
+        def __init__(self):
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    svc.reset_for_tests()
+    a, b = _FakeSession(), _FakeSession()
+    with svc._lock:
+        svc._host_sessions["s1"] = a
+        svc._host_sessions["s2"] = b
+        svc._host_session_meta["s1"] = {"session_id": "s1"}
+        svc._host_session_meta["s2"] = {"session_id": "s2"}
+    svc._on_host_disconnected()
+    assert a.closed and b.closed
+    assert svc.list_host_sessions() == []

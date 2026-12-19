@@ -5,6 +5,7 @@ import { getSessionId, getKeyExchangeTime, isEncrypted } from '../utils/session'
 import { PageHeader } from '../components/PageHeader';
 import { Badge, Button, Card, Icon, toast, type IconName } from '../components/ui';
 import { formatElapsed } from '../utils/format';
+import { LocalStorageEncryptionCard } from '../components/LocalStorageEncryptionCard';
 
 /**
  * 安全状态页
@@ -95,6 +96,15 @@ export function SecurityPage({ embedded = false }: { embedded?: boolean }) {
         <p className="mt-2 text-center text-[11.5px] text-subtle">
           刷新后原会话密钥立即失效，需重新进行密钥交换
         </p>
+
+        {/* v1.12.0：本地存储加密（从设置页移入安全状态页） */}
+        <Card className="mt-4">
+          <h3 className="mb-3 flex items-center gap-1.5 text-[13px] font-semibold text-fg">
+            <Icon name="locked" size="sm" className="text-brand-500" />
+            本地存储加密
+          </h3>
+          <LocalStorageEncryptionCard />
+        </Card>
       </div>
     </div>
   );
