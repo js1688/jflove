@@ -1,0 +1,4 @@
+0132d22d00d17b38ac7caa8229a0f44cd0e7ed76bf7a53880c0a07a4d4d75333  big-1120.bin
+e5477fbde0236884eebfa927bbe59f5f503540f7fd7f7b2ec438f5400f965457  small-1120.bin
+0132d22d00d17b38ac7caa8229a0f44cd0e7ed76bf7a53880c0a07a4d4d75333  /home/tanjun/jf-clean/remote/mount-1120/big-1120.bin
+e5477fbde0236884eebfa927bbe59f5f503540f7fd7f7b2ec438f5400f965457  /home/tanjun/jf-clean/remote/mount-1120/small-1120.bin

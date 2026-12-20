@@ -317,22 +317,58 @@ def _on_controller_frame(frame: dict) -> None:
     elif ftype == "status":
         local_sid = info.get("local_session_id")
         phase = str(frame.get("phase") or "")
-        host = info.get("host")
-        if host is not None and local_sid and phase in ("closed", "failed"):
-            try:
-                host.notify_status(local_sid, phase, str(frame.get("message") or ""))
-            except Exception:  # noqa: BLE001
-                pass
+        msg = str(frame.get("message") or "")
+        if local_sid and phase in ("closed", "failed"):
+            _end_controller_session(session_id, local_sid, phase, msg)
     elif ftype == "error":
         local_sid = info.get("local_session_id")
-        host = info.get("host")
-        if host is not None and local_sid:
-            try:
-                host.notify_status(local_sid, "failed", str(frame.get("message") or ""))
-            except Exception:  # noqa: BLE001
-                pass
+        _end_controller_session(
+            session_id, str(local_sid or ""), "failed",
+            str(frame.get("message") or ""),
+        )
     elif ftype == "close":
+        local_sid = info.get("local_session_id")
         _close_controller_session(session_id)
+        if local_sid:
+            _emit("local_term.session_status", {
+                "session_id": local_sid, "phase": "closed",
+                "message": "对端已断开",
+            })
+
+
+def _end_controller_session(
+    remote_session_id: str, local_session_id: str, phase: str, message: str,
+) -> None:
+    """
+    结束一个控制端会话（审查 v1.12.1 M1/M2/L3）。
+
+    被控端主动结束（status closed/failed）或启动失败（error 帧）时必须：
+      1. 终端通道发 exit（画面停更，不留在「已连接」）；
+      2. 渲染层按阶段收尾：closed → 关标签；failed → 标签标「已断开」；
+      3. 清理 `_controller_sessions` 并通知服务端（让中继 pop 会话 + 写审计 ended_at）。
+    """
+    info = _controller_sessions.get(remote_session_id)
+    if info is None:
+        return
+    host = info.get("host")
+    if host is not None and local_session_id:
+        try:
+            host.notify_status(local_session_id, phase, message)
+        except Exception:  # noqa: BLE001
+            pass
+    if phase == "closed":
+        _emit("local_term.session_status", {
+            "session_id": local_session_id, "phase": "closed", "message": message,
+        })
+    else:
+        # 渲染层只对 closed 自动关标签；failed 走 session_failed 把标签标「已断开」
+        _emit("local_term.session_failed", {
+            "session_id": local_session_id, "message": message or "会话已结束",
+        })
+    conn = _controller_conn
+    if conn is not None:
+        conn.send({"type": "close", "session_id": remote_session_id})
+    _close_controller_session(remote_session_id)
 
 
 def start_controller() -> None:

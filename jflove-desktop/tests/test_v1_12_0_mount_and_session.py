@@ -295,3 +295,16 @@ def test_失效后的迟到失败不写状态(mount, monkeypatch):
         assert "晚到网络错误" in (sync._download_failed.get(mount["id"], {}) or {}).get(
             "latefail.bin", ""
         )
+
+
+def test_下载续传元数据不被当作本地新文件上传(mount, tmp_path):
+    """v1.12.0 实机联调发现：*.jflove-part.json 会被兜底扫描当新文件上传 → 远端垃圾。"""
+    root = tmp_path / "scan"
+    root.mkdir()
+    (root / "a.bin").write_bytes(b"x")
+    (root / "a.bin.jflove-part.json").write_text("{}")
+    (root / "a.bin.jflove-part.json.tmp").write_text("{}")
+    (root / "a.bin.part").write_bytes(b"y")
+    (root / "a.bin.jflove-part").write_bytes(b"z")
+    names = [rel for rel, _st in sync._iter_local_files(str(root))]
+    assert names == ["a.bin"], names

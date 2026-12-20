@@ -1,0 +1,95 @@
+===== A =====
+[2026-12-20 11:12:27] [DEBUG] [src.bridge.bridge] 桥请求 remote_term.devices_list 参数键=[]
+[2026-12-20 11:14:15] [DEBUG] [src.bridge.bridge] 桥请求 remote_term.open_device 参数键=['cols', 'device_id', 'rows']
+[2026-12-20 11:19:16] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 11:19:49] [DEBUG] [src.bridge.bridge] 桥请求 mount.create 参数键=['disk_id', 'local_path', 'name', 'remote_path']
+[2026-12-20 11:19:49] [INFO] [src.services.mount_service] 创建挂载点：id=6791f4e9 name=e2e-1120
+[2026-12-20 11:20:23] [DEBUG] [src.bridge.bridge] 桥请求 mount.set_enabled 参数键=['enabled', 'mount_id']
+[2026-12-20 11:20:23] [INFO] [src.services.mount_sync_service] 挂载点增量同步：id=6791f4e9 更新=0 删除=0 rev=0
+[2026-12-20 11:20:23] [INFO] [src.services.mount_sync_service] 自动同步已启动：id=6791f4e9
+[2026-12-20 11:20:23] [INFO] [src.utils.mount_fuse] FUSE 挂载就绪 mount=6791f4e9 root=/tmp/jf-mount-e2e/local
+[2026-12-20 11:20:23] [INFO] [src.services.mount_sync_service] 系统挂载已启用：id=6791f4e9 backend=fuse
+[2026-12-20 11:20:25] [INFO] [src.services.mount_sync_service] 启动全量核对完成：id=6791f4e9
+[2026-12-20 11:21:00] [INFO] [src.utils.transfer_manager] 传输任务已提交 ae1bf05d [download] small-1120.bin
+[2026-12-20 11:21:00] [INFO] [src.services.file_service] 文件下载完成: mount-1120/small-1120.bin → /proc/self/fd/159/small-1120.bin（50000000 字节）
+[2026-12-20 11:21:07] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['limit', 'mount_id', 'offset']
+[2026-12-20 11:21:41] [INFO] [src.utils.transfer_manager] 传输任务已提交 18509c00 [download] big-1120.bin
+[2026-12-20 11:21:46] [INFO] [src.services.file_service] 文件下载完成: mount-1120/big-1120.bin → /proc/self/fd/159/big-1120.bin（1200000000 字节）
+[2026-12-20 11:22:08] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['limit', 'mount_id', 'offset']
+[2026-12-20 13:03:12] [DEBUG] [src.bridge.bridge] 桥请求 remote_term.devices_list 参数键=[]
+[2026-12-20 13:04:56] [DEBUG] [src.bridge.bridge] 桥请求 remote_term.devices_list 参数键=[]
+[2026-12-20 13:05:32] [DEBUG] [src.bridge.bridge] 桥请求 remote_term.devices_list 参数键=[]
+[2026-12-20 13:08:38] [DEBUG] [src.bridge.bridge] 桥请求 remote_term.devices_list 参数键=[]
+[2026-12-20 13:23:12] [DEBUG] [src.bridge.bridge] 桥请求 remote_term.devices_list 参数键=[]
+[2026-12-20 13:24:56] [DEBUG] [src.bridge.bridge] 桥请求 remote_term.devices_list 参数键=[]
+[2026-12-20 13:25:57] [ERROR] [src.utils.local_crypto] 本地配置无法解密，已停止写入以免覆盖数据：mounts_deskuser.json（LocalCryptoError）
+[2026-12-20 13:26:07] [ERROR] [src.utils.local_crypto] 本地配置无法解密，已停止写入以免覆盖数据：mounts_deskuser.json（LocalCryptoError）
+[2026-12-20 13:26:17] [ERROR] [src.utils.local_crypto] 本地配置无法解密，已停止写入以免覆盖数据：mounts_deskuser.json（LocalCryptoError）
+===== B =====
+[2026-12-20 10:56:56] [DEBUG] [src.bridge.bridge] 桥请求 remote_term.allow_get 参数键=[]
+[2026-12-20 10:56:56] [DEBUG] [src.bridge.bridge] 桥请求 remote_term.host_sessions 参数键=[]
+[2026-12-20 11:03:49] [DEBUG] [src.bridge.bridge] 桥请求 remote_term.allow_set 参数键=['allowed']
+[2026-12-20 11:10:13] [DEBUG] [src.bridge.bridge] 桥请求 remote_term.allow_set 参数键=['allowed']
+[2026-12-20 11:15:55] [DEBUG] [src.bridge.bridge] 桥请求 remote_term.allow_set 参数键=['allowed']
+[2026-12-20 11:17:04] [DEBUG] [src.bridge.bridge] 桥请求 remote_term.allow_set 参数键=['allowed']
+===== C =====
+[2026-12-20 13:19:26] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:19:26] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:19:41] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:19:41] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:19:56] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:19:56] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:20:11] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:20:11] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:20:26] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:20:26] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:20:41] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:20:41] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:20:56] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:20:56] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:21:11] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:21:11] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:21:26] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:21:26] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:21:41] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:21:41] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:21:56] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:21:56] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:22:11] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:22:11] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:22:26] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:22:26] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:22:41] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:22:41] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:22:56] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:22:56] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:23:11] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:23:11] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:23:26] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:23:26] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:23:41] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:23:41] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:23:56] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:23:56] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:24:11] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:24:11] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:24:26] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:24:26] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:24:41] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:24:41] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:24:56] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:24:56] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:25:11] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:25:11] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:25:26] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:25:26] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:25:41] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:25:41] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:25:50] [ERROR] [src.utils.local_crypto] 本地配置无法解密，已停止写入以免覆盖数据：mounts_deskuser.json（LocalCryptoError）
+[2026-12-20 13:25:56] [DEBUG] [src.bridge.bridge] 桥请求 mount.files 参数键=['dir_path', 'limit', 'mount_id', 'offset', 'query', 'state']
+[2026-12-20 13:25:56] [DEBUG] [src.bridge.bridge] 桥请求 mount.list 参数键=[]
+[2026-12-20 13:25:56] [ERROR] [src.utils.local_crypto] 本地配置无法解密，已停止写入以免覆盖数据：mounts_deskuser.json（LocalCryptoError）
+[2026-12-20 13:25:56] [ERROR] [src.utils.local_crypto] 本地配置无法解密，已停止写入以免覆盖数据：mounts_deskuser.json（LocalCryptoError）
+[2026-12-20 13:26:00] [ERROR] [src.utils.local_crypto] 本地配置无法解密，已停止写入以免覆盖数据：mounts_deskuser.json（LocalCryptoError）
+[2026-12-20 13:26:10] [ERROR] [src.utils.local_crypto] 本地配置无法解密，已停止写入以免覆盖数据：mounts_deskuser.json（LocalCryptoError）
+[2026-12-20 13:26:20] [ERROR] [src.utils.local_crypto] 本地配置无法解密，已停止写入以免覆盖数据：mounts_deskuser.json（LocalCryptoError）

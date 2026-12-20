@@ -104,8 +104,10 @@ _SCAN_INTERVAL_POLL = 10.0
 _FETCH_GRACE = 20.0
 #: 传输多久没有进展就提示「等待中」（秒）
 _STALL_SECONDS = 60.0
-#: 临时文件后缀（下载中的半成品，不参与上传）
-_TEMP_SUFFIXES = (".part", ".jflove-part")
+#: 临时文件后缀（下载中的半成品与续传元数据，不参与上传）
+#: v1.12.0 限速实机联调发现：下载断点续传的 `<目标>.jflove-part.json` 不在排除列表里，
+#: 会被 30s 兜底扫描当成本地新文件上传到远端（远端多出垃圾文件）。四种都要排除。
+_TEMP_SUFFIXES = (".part", ".jflove-part", ".jflove-part.json", ".jflove-part.json.tmp")
 
 
 def _prefix_of(mount: dict) -> str:
