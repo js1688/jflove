@@ -276,7 +276,7 @@ class TestReportAndSelfTest:
         assert "通过" in result["message"]
         # 自检不得在 storage 里留下任何临时文件（.local-dek 只在 keyring 不可用时存在）
         names = sorted(p.name for p in _isolate_storage.iterdir())
-        expected = ["a.json", ".local-dek"]
+        expected = sorted(["a.json", ".local-dek"])
         if not (_isolate_storage / ".local-dek").exists():
             expected = ["a.json"]
         assert names == expected

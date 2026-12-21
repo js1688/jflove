@@ -533,6 +533,11 @@ pip install -r requirements.txt
 > **Windows 与 Linux 的差异**：Windows 走 CfAPI（无写回调，**10 秒轮询**发现本地改动），
 > Linux 走 FUSE（写回调即时同步 + 30 秒兜底扫描）；两者的状态判定、删除语义完全一致。
 
+> **CfAPI 陈旧注册**：上次运行遗留的 sync root 注册（如异常退出 / 挂载点被删后重建）会让
+> 新挂载点连接失败（`CfConnectSyncRoot` → 0x8007017A）。此时会先核对注册归属
+> （`CfGetSyncRootInfoByPath` 的 ProviderName 必须是 `JFLove`），确认属于本应用才注销并重试；
+> 属于其它云盘的同步根绝不注销（`CfUnregisterSyncRoot` 会删除未水合占位文件）。
+
 > **中文输入（Linux）**：Wayland 会话且检测到 Wayland 输入法前端（fcitx5 / ibus）时使用
 > `wayland` 平台 + `QT_IM_MODULE=wayland`（xcb 下 PySide6 没有可加载的 fcitx 插件）。
 > 若遇到 Wayland 显示异常，可用 `JFLOVE_QPA_PLATFORM=xcb` 启动回退（回退后输入法依赖 ibus）。

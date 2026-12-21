@@ -1,0 +1,19 @@
+# 2026-12-21 Windows KVM VM（jflove-win10）实机复现：CfAPI 陈旧注册（修复前 v1.12.1）
+
+场景：上周运行遗留的 sync root 注册仍在（旧 mount_id），应用被 launch.ps1 清掉
+%APPDATA%\JFLove 后（挂载点配置没了，但系统里的 CfAPI 注册还在），
+新建挂载点使用同一本地目录 C:\jf\mount-1120（新 mount_id 0d7195b6）：
+
+[2026-12-21 09:58:27] [WARNING] [src.utils.mount_cfapi] CfRegisterSyncRoot 未成功 mount=0d7195b6 hr=0x80070057（尝试更新已存在的注册）
+[2026-12-21 09:58:27] [WARNING] [src.utils.mount_cfapi] CfConnectSyncRoot 失败 mount=0d7195b6 hr=0x8007017A
+[2026-12-21 09:58:37] [WARNING] [src.utils.mount_cfapi] CfRegisterSyncRoot 未成功 mount=0d7195b6 hr=0x80070057（尝试更新已存在的注册）
+[2026-12-21 09:58:37] [WARNING] [src.utils.mount_cfapi] CfConnectSyncRoot 失败 mount=0d7195b6 hr=0x8007017A
+
+结果：`mount.set_enabled` 返回 {"ok": true, "system_mount": false}，挂载点永远起不来
+（目录里是上一轮留下的占位符，但本进程没有连接，状态/水合不可用）。
+
+对照（干净状态、无陈旧注册）：新建 mount 50f37021 同路径启用成功：
+[2026-12-21 10:06:15] [INFO] [src.utils.mount_cfapi] CfAPI 挂载就绪 mount=50f37021 root=C:\jf\mount-1120
+[2026-12-21 10:06:16] [INFO] [src.services.mount_sync_service] 系统挂载已启用：id=50f37021 backend=cfapi
+
+（日志由 `python3 scripts/verify/windows_vm.py exec --ps "Get-Content ...app.log ..."` 取得）

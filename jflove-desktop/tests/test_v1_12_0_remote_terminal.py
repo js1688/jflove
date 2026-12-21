@@ -258,3 +258,44 @@ def test_控制器收到close帧时向渲染层发session_status(monkeypatch):
     assert host.closed == ["local-2"]
     closed = [e for e in events if e[0] == "local_term.session_status"]
     assert closed and closed[0][1]["phase"] == "closed"
+
+
+def test_status_closed只发一次close帧(monkeypatch):
+    """审查 v1.12.1 复核 N1′：status closed → helper 发一次 + host.close_session 不再发第二次"""
+    from src.services import remote_terminal_service as svc
+
+    class _FakeSession:
+        def close(self):
+            pass
+
+    class _FakeHost:
+        def __init__(self):
+            self.closed = []
+
+        def notify_status(self, sid, phase, msg=""):
+            pass
+
+        def close_session(self, sid):
+            # 真实 host.close_session 会调 session.close() → _RemoteSession.close()
+            self.closed.append(sid)
+            svc._notify_controller_close("remote-9")
+
+    host = _FakeHost()
+    svc.reset_for_tests()
+    sent = []
+    monkeypatch.setattr(svc, "_emit", lambda topic, payload: None)
+    monkeypatch.setattr(svc, "_controller_conn", type("C", (), {
+        "send": lambda self, p: sent.append(p),
+    })())
+    with svc._lock:
+        svc._controller_sessions["remote-9"] = {
+            "host": host, "local_session_id": "local-9", "device_id": "dev-b",
+        }
+    svc._on_controller_frame({
+        "type": "status", "session_id": "remote-9", "phase": "closed",
+        "message": "对方已断开",
+    })
+    closes = [f for f in sent if f.get("type") == "close"]
+    assert len(closes) == 1, f"close 帧应只发一次，实际 {len(closes)}"
+    assert "remote-9" not in svc._controller_sessions
+    svc.reset_for_tests()

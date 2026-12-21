@@ -171,3 +171,170 @@ def test_无区间回调时整文件切片_兼容旧调用():
     finally:
         mount._pool.shutdown(wait=False)
         shutil.rmtree(root, ignore_errors=True)
+
+
+# ── v1.12.2：陈旧 CfAPI 注册导致重建挂载点永远起不来 ────────────
+
+def test_陈旧注册时注销后重试(monkeypatch):
+    """v1.12.2 实机缺陷：旧 sync root 注册残留（旧 mount_id）时
+    CfRegisterSyncRoot plain/UPDATE 都失败、CfConnectSyncRoot 0x8007017A；
+    必须 CfUnregisterSyncRoot 清掉陈旧注册后重新注册 + 连接成功。"""
+    root = tempfile.mkdtemp(prefix="jflove_cfapi_stale_")
+    mount = mc.WinCfapiMount("new-mount-id", root, lambda rel: b"")
+
+    calls = {"register": 0, "unregister": 0, "connect": 0}
+    fake = type("FakeCldapi", (), {})()
+
+    def fake_register(path, reg, policies, flags, ctx):
+        calls["register"] += 1
+        # 前两次（plain + UPDATE）模拟陈旧注册失败；注销后的两次成功
+        return -2147024809 if calls["unregister"] == 0 else 0
+
+    def fake_unregister(path):
+        calls["unregister"] += 1
+        return 0
+
+    def fake_connect(path, regs, ctx, flags, key_ptr):
+        calls["connect"] += 1
+        if calls["unregister"] == 0:
+            return -2147024518  # 0x8007017A
+        return 0
+
+    def fake_info(path, info_class, buf, size, returned):
+        struct = ctypes.cast(buf, ctypes.POINTER(mc._CF_SYNC_ROOT_PROVIDER_INFO)).contents
+        struct.ProviderName = mc._PROVIDER_NAME
+        return 0
+
+    fake.CfRegisterSyncRoot = fake_register
+    fake.CfUnregisterSyncRoot = fake_unregister
+    fake.CfConnectSyncRoot = fake_connect
+    fake.CfGetSyncRootInfoByPath = fake_info
+    fake.CfDisconnectSyncRoot = lambda key: 0
+    monkeypatch.setattr(mc, "_cldapi", fake)
+    try:
+        assert mount.start() is True
+        assert calls["unregister"] == 1, "必须注销陈旧注册"
+        assert calls["connect"] == 2, "连接失败后必须重试一次"
+        assert mount._connected is True
+    finally:
+        mount._pool.shutdown(wait=False)
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def test_无陈旧注册时不多余注销(monkeypatch):
+    """正常注册成功时不得调用 CfUnregisterSyncRoot（否则把刚注册的又注销）"""
+    root = tempfile.mkdtemp(prefix="jflove_cfapi_clean_")
+    mount = mc.WinCfapiMount("clean-mount-id", root, lambda rel: b"")
+    calls = {"register": 0, "unregister": 0, "connect": 0}
+
+    def fake_register(path, reg, policies, flags, ctx):
+        calls["register"] += 1
+        return 0
+
+    def fake_connect(path, regs, ctx, flags, key_ptr):
+        calls["connect"] += 1
+        key_ptr._obj.value = 7 if hasattr(key_ptr, "_obj") else None
+        return 0
+
+    def fake_unregister(path):
+        calls["unregister"] += 1
+        return 0
+
+    fake = type("FakeCldapi", (), {})()
+    fake.CfRegisterSyncRoot = fake_register
+    fake.CfUnregisterSyncRoot = fake_unregister
+    fake.CfConnectSyncRoot = fake_connect
+    fake.CfDisconnectSyncRoot = lambda key: 0
+    monkeypatch.setattr(mc, "_cldapi", fake)
+    try:
+        assert mount.start() is True
+        assert calls["unregister"] == 0
+        assert calls["connect"] == 1
+    finally:
+        mount._pool.shutdown(wait=False)
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def test_他人sync_root不得注销(monkeypatch):
+    """审查 v1.12.2 S1：连接失败且 sync root 属于其它 provider 时，不得 CfUnregisterSyncRoot
+    （该 API 会永久删除未水合占位文件 → 误选他人云盘路径会丢数据）"""
+    root = tempfile.mkdtemp(prefix="jflove_cfapi_foreign_")
+    mount = mc.WinCfapiMount("foreign-id", root, lambda rel: b"")
+
+    calls = {"register": 0, "unregister": 0, "connect": 0, "info": 0}
+
+    def fake_register(path, reg, policies, flags, ctx):
+        calls["register"] += 1
+        return -2147024809
+
+    def fake_unregister(path):
+        calls["unregister"] += 1
+        return 0
+
+    def fake_connect(path, regs, ctx, flags, key_ptr):
+        calls["connect"] += 1
+        return -2147024518
+
+    def fake_info(path, info_class, buf, size, returned):
+        calls["info"] += 1
+        struct = ctypes.cast(buf, ctypes.POINTER(mc._CF_SYNC_ROOT_PROVIDER_INFO)).contents
+        struct.ProviderName = "OtherCloud"
+        return 0
+
+    fake = type("FakeCldapi", (), {})()
+    fake.CfRegisterSyncRoot = fake_register
+    fake.CfUnregisterSyncRoot = fake_unregister
+    fake.CfConnectSyncRoot = fake_connect
+    fake.CfGetSyncRootInfoByPath = fake_info
+    fake.CfDisconnectSyncRoot = lambda key: 0
+    monkeypatch.setattr(mc, "_cldapi", fake)
+    try:
+        assert mount.start() is False
+        assert calls["info"] == 1
+        assert calls["unregister"] == 0, "其它 provider 的 sync root 绝不能被注销"
+        assert calls["connect"] == 1
+    finally:
+        mount._pool.shutdown(wait=False)
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def test_plain成功但归属他人时失败收尾也不得注销(monkeypatch):
+    """审查 v1.12.2 复核：对已存在注册 plain/UPDATE 返回成功（_registered=True）但
+    connect 0x8007017A 且归属为其它 provider 时，start() 失败收尾的 _unregister()
+    必须核对归属，绝不能注销别人的 sync root。"""
+    root = tempfile.mkdtemp(prefix="jflove_cfapi_bypass_")
+    mount = mc.WinCfapiMount("bypass-id", root, lambda rel: b"")
+    calls = {"register": 0, "unregister": 0, "connect": 0, "info": 0}
+
+    def fake_register(path, reg, policies, flags, ctx):
+        calls["register"] += 1
+        return 0  # plain + UPDATE 都“成功”（模拟已存在旧注册）
+
+    def fake_connect(path, regs, ctx, flags, key_ptr):
+        calls["connect"] += 1
+        return -2147024518
+
+    def fake_info(path, info_class, buf, size, returned):
+        calls["info"] += 1
+        struct = ctypes.cast(buf, ctypes.POINTER(mc._CF_SYNC_ROOT_PROVIDER_INFO)).contents
+        struct.ProviderName = "OtherCloud"
+        return 0
+
+    def fake_unregister(path):
+        calls["unregister"] += 1
+        return 0
+
+    fake = type("FakeCldapi", (), {})()
+    fake.CfRegisterSyncRoot = fake_register
+    fake.CfConnectSyncRoot = fake_connect
+    fake.CfGetSyncRootInfoByPath = fake_info
+    fake.CfUnregisterSyncRoot = fake_unregister
+    fake.CfDisconnectSyncRoot = lambda key: 0
+    monkeypatch.setattr(mc, "_cldapi", fake)
+    try:
+        assert mount.start() is False
+        assert calls["unregister"] == 0, "归属他人时失败收尾也不得注销"
+        assert calls["info"] >= 1
+    finally:
+        mount._pool.shutdown(wait=False)
+        shutil.rmtree(root, ignore_errors=True)

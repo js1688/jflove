@@ -333,6 +333,28 @@ _PROVIDER_ID = _GUID(
     0x4A464C56, 0x3137, 0x0001,
     (ctypes.c_ubyte * 8)(0x9A, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77),
 )
+#: 本应用注册 sync root 时使用的 provider 名（cfapi.h CF_SYNC_REGISTRATION.ProviderName）。
+#: 注销陈旧注册前必须核对它 —— CfUnregisterSyncRoot 会**永久删除未水合占位文件**，
+#: 不能因为「连接失败」就把别人的 sync root 注销掉（v1.12.2 审查 S1）。
+_PROVIDER_NAME = "JFLove"
+#: cfapi.h CF_SYNC_ROOT_INFO_CLASS 的 CF_SYNC_ROOT_INFO_PROVIDER 取值（2）
+CF_SYNC_ROOT_INFO_PROVIDER = 2
+
+
+class _CF_SYNC_ROOT_PROVIDER_INFO(ctypes.Structure):
+    """cfapi.h: {ProviderStatus, ProviderName[256], ProviderVersion[256]}"""
+    _fields_ = [
+        ("ProviderStatus", ctypes.c_uint32),
+        ("ProviderName", ctypes.c_wchar * 256),
+        ("ProviderVersion", ctypes.c_wchar * 256),
+    ]
+
+
+_cldapi.CfGetSyncRootInfoByPath.argtypes = [
+    wintypes.LPCWSTR, ctypes.c_int, ctypes.c_void_p,
+    wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+]
+_cldapi.CfGetSyncRootInfoByPath.restype = ctypes.c_long
 
 _cldapi.CfRegisterSyncRoot.argtypes = [
     wintypes.LPCWSTR, ctypes.POINTER(_CF_SYNC_REGISTRATION),
@@ -432,34 +454,30 @@ class WinCfapiMount:
 
     # ── 生命周期 ──────────────────────────────────
 
-    def start(self) -> bool:
-        """注册并连接 sync root；成功返回 True"""
-        if not is_available():
-            return False
-        os.makedirs(self.sync_root, exist_ok=True)
+    def _sync_root_owner(self) -> str | None:
+        """
+        查该路径当前 sync root 的 provider 名（cfapi.h CfGetSyncRootInfoByPath）。
 
-        reg = _CF_SYNC_REGISTRATION()
-        reg.StructSize = ctypes.sizeof(_CF_SYNC_REGISTRATION)
-        reg.ProviderName = "JFLove"
-        reg.ProviderVersion = "1.7.0"
-        root_id = self.mount_id.encode("utf-8")
-        root_buf = ctypes.create_string_buffer(root_id, len(root_id))
-        reg.SyncRootIdentity = ctypes.cast(root_buf, ctypes.c_void_p)
-        reg.SyncRootIdentityLength = len(root_id)
-        reg.ProviderId = _PROVIDER_ID
-        self._root_buf = root_buf
+        :returns: provider 名；查询失败返回 None（调用方不得据此注销）
+        """
+        info = _CF_SYNC_ROOT_PROVIDER_INFO()
+        returned = wintypes.DWORD(0)
+        hr = _cldapi.CfGetSyncRootInfoByPath(
+            self.sync_root, CF_SYNC_ROOT_INFO_PROVIDER, ctypes.byref(info),
+            ctypes.sizeof(info), ctypes.byref(returned),
+        )
+        if hr < 0:
+            logger.warning("CfGetSyncRootInfoByPath 失败 mount=%s hr=0x%08X",
+                           self.mount_id, hr & 0xFFFFFFFF)
+            return None
+        return str(info.ProviderName)
 
-        policies = _CF_SYNC_POLICIES()
-        policies.StructSize = ctypes.sizeof(_CF_SYNC_POLICIES)
-        policies.Hydration.Primary = 1  # PROGRESSIVE
-        policies.Population.Primary = 1  # FULL
+    def _register(self, reg, policies, register_flags: int) -> bool:
+        """
+        调 CfRegisterSyncRoot：plain + UPDATE 两遍（v1.11.4 行为保留）。
 
-        # 关键修复（v1.11.4）：
-        #   ① 注册必须带 CF_REGISTER_FLAG_DISABLE_ON_DEMAND_POPULATION_ON_ROOT，
-        #      否则同步根自身是「按需填充」的脱水占位目录，根下无法新建；
-        #   ② 对**已存在**的旧注册，plain register 会返回成功但不更新 flags，
-        #      必须再用 CF_REGISTER_FLAG_UPDATE 更新一次（实测 flags 0→2 生效）。
-        register_flags = CF_REGISTER_FLAG_DISABLE_ON_DEMAND_POPULATION_ON_ROOT
+        :returns: 任一路成功返回 True
+        """
         hr = _cldapi.CfRegisterSyncRoot(
             self.sync_root, ctypes.byref(reg), ctypes.byref(policies),
             register_flags, None,
@@ -479,17 +497,101 @@ class WinCfapiMount:
                 self.mount_id, hr_update & 0xFFFFFFFF,
             )
         # 任一路成功都说明注册可用；失败时仍尝试连接（旧注册可能仍然有效）
-        self._registered = hr >= 0 or hr_update >= 0
+        ok = hr >= 0 or hr_update >= 0
+        self._registered = ok
+        return ok
 
+    def _retry_after_clearing_stale(
+        self, reg, policies, register_flags: int, connect_hr: int,
+    ):
+        """
+        CfConnectSyncRoot 失败后的陈旧注册清理 + 重试（v1.12.2）。
+
+        只有确认该 sync root 的 provider 是 **本应用**（ProviderName == JFLove）
+        才允许注销：CfUnregisterSyncRoot 会永久删除未水合占位文件，误选他人
+        云盘同步根路径时可能造成对方数据丢失（审查 S1）。
+        注销失败时不再重试（继续只会再失败）。
+
+        :returns: (hr, key) 重试结果；不满足注销条件或注销失败返回 None
+        """
+        owner = self._sync_root_owner()
+        if owner != _PROVIDER_NAME:
+            logger.warning(
+                "CfConnectSyncRoot 失败 mount=%s hr=0x%08X；sync root 归属=%r "
+                "不是本应用，拒绝注销（可能是其它云盘的同步根）",
+                self.mount_id, connect_hr & 0xFFFFFFFF, owner,
+            )
+            return None
+        stale_hr = _cldapi.CfUnregisterSyncRoot(self.sync_root)
+        if stale_hr < 0:
+            logger.warning(
+                "注销陈旧注册失败 mount=%s hr=0x%08X（放弃重试）",
+                self.mount_id, stale_hr & 0xFFFFFFFF,
+            )
+            return None
+        logger.warning(
+            "CfConnectSyncRoot 失败 mount=%s；注销本应用陈旧注册 hr=0x%08X 后重试",
+            self.mount_id, stale_hr & 0xFFFFFFFF,
+        )
+        self._register(reg, policies, register_flags)
+        key = ctypes.c_longlong(0)
+        hr = _cldapi.CfConnectSyncRoot(
+            self.sync_root, self._registrations, None,
+            CF_CONNECT_FLAG_NONE, ctypes.byref(key),
+        )
+        return hr, key
+
+    def start(self) -> bool:
+        """注册并连接 sync root；成功返回 True"""
+        if not is_available():
+            return False
+        os.makedirs(self.sync_root, exist_ok=True)
+
+        reg = _CF_SYNC_REGISTRATION()
+        reg.StructSize = ctypes.sizeof(_CF_SYNC_REGISTRATION)
+        reg.ProviderName = _PROVIDER_NAME
+        reg.ProviderVersion = "1.7.0"
+        root_id = self.mount_id.encode("utf-8")
+        root_buf = ctypes.create_string_buffer(root_id, len(root_id))
+        reg.SyncRootIdentity = ctypes.cast(root_buf, ctypes.c_void_p)
+        reg.SyncRootIdentityLength = len(root_id)
+        reg.ProviderId = _PROVIDER_ID
+        self._root_buf = root_buf
+
+        policies = _CF_SYNC_POLICIES()
+        policies.StructSize = ctypes.sizeof(_CF_SYNC_POLICIES)
+        policies.Hydration.Primary = 1  # PROGRESSIVE
+        policies.Population.Primary = 1  # FULL
+
+        # 关键修复（v1.11.4）：
+        #   ① 注册必须带 CF_REGISTER_FLAG_DISABLE_ON_DEMAND_POPULATION_ON_ROOT，
+        #      否则同步根自身是「按需填充」的脱水占位目录，根下无法新建；
+        #   ② 对**已存在**的旧注册，plain register 会返回成功但不更新 flags，
+        #      必须再用 CF_REGISTER_FLAG_UPDATE 更新一次（实测 flags 0→2 生效）。
+        #
+        # v1.12.2 实机缺陷（Windows VM 复现）：上次运行异常退出 / 挂载点被删后重建时，
+        # 同一路径的旧 sync root 注册仍在（SyncRootIdentity 是旧 mount_id），
+        # 新 mount_id 的 plain register 返回 0x80070057、UPDATE 也失败，
+        # CfConnectSyncRoot 返回 0x8007017A —— 挂载点永远起不来（system_mount=false）。
+        # 修法：连接失败时先确认该 sync root 属于本应用（ProviderName），
+        # 再 CfUnregisterSyncRoot 清掉陈旧注册、重新注册 + 连接。
+        register_flags = CF_REGISTER_FLAG_DISABLE_ON_DEMAND_POPULATION_ON_ROOT
+        self._register(reg, policies, register_flags)
         key = ctypes.c_longlong(0)
         hr = _cldapi.CfConnectSyncRoot(
             self.sync_root, self._registrations, None,
             CF_CONNECT_FLAG_NONE, ctypes.byref(key),
         )
         if hr < 0:
+            retried = self._retry_after_clearing_stale(
+                reg, policies, register_flags, hr,
+            )
+            if retried is not None:
+                hr, key = retried
+        if hr < 0:
             logger.warning("CfConnectSyncRoot 失败 mount=%s hr=0x%08X",
                            self.mount_id, hr & 0xFFFFFFFF)
-            self._unregister()
+            self._unregister(verify_owner=True)
             return False
         self._connection_key = key.value
         self._connected = True
@@ -509,10 +611,28 @@ class WinCfapiMount:
             self._unregister()
         self._pool.shutdown(wait=False)
 
-    def _unregister(self) -> None:
-        if self._registered:
-            _cldapi.CfUnregisterSyncRoot(self.sync_root)
+    def _unregister(self, verify_owner: bool = False) -> None:
+        """
+        注销 sync root。
+
+        :param verify_owner: 为 True 时先确认该 sync root 属于本应用（ProviderName ==
+            JFLove）才注销。**启动失败的收尾必须传 True**：对已存在的旧注册，
+            CfRegisterSyncRoot 的 plain 调用可能返回成功（v1.11.4 注释），随后
+            CfConnectSyncRoot 失败；如果不核对归属就注销，会把别人的 sync root
+            及其未水合占位文件一并删掉（v1.12.2 审查 S1 的绕过路径）。
+            `stop()` 只在连接成功后调用，连接成功即证明注册属于本应用，无需再查。
+        """
+        if not self._registered:
+            return
+        if verify_owner and self._sync_root_owner() != _PROVIDER_NAME:
+            logger.warning(
+                "拒绝注销 mount=%s：sync root 不属于本应用",
+                self.mount_id,
+            )
             self._registered = False
+            return
+        _cldapi.CfUnregisterSyncRoot(self.sync_root)
+        self._registered = False
 
     # ── 占位管理 ──────────────────────────────────
 

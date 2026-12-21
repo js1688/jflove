@@ -336,6 +336,18 @@ def _on_controller_frame(frame: dict) -> None:
             })
 
 
+def _notify_controller_close(remote_session_id: str) -> None:
+    """向服务端发 close 帧（同一会话只发一次，避免 status/error/close 多路径重复）"""
+    with _lock:
+        info = _controller_sessions.get(remote_session_id)
+        if info is None or info.get("close_sent"):
+            return
+        info["close_sent"] = True
+    conn = _controller_conn
+    if conn is not None:
+        conn.send({"type": "close", "session_id": remote_session_id})
+
+
 def _end_controller_session(
     remote_session_id: str, local_session_id: str, phase: str, message: str,
 ) -> None:
@@ -365,9 +377,7 @@ def _end_controller_session(
         _emit("local_term.session_failed", {
             "session_id": local_session_id, "message": message or "会话已结束",
         })
-    conn = _controller_conn
-    if conn is not None:
-        conn.send({"type": "close", "session_id": remote_session_id})
+    _notify_controller_close(remote_session_id)
     _close_controller_session(remote_session_id)
 
 
@@ -477,9 +487,7 @@ def open_device_terminal(
                 })
 
         def close(self) -> None:
-            c = _controller_conn
-            if c is not None:
-                c.send({"type": "close", "session_id": self.remote_id})
+            _notify_controller_close(self.remote_id)
             _close_controller_session(self.remote_id)
 
         def nudge_redraw(self) -> None:
@@ -526,9 +534,7 @@ def close_controller_local_session(local_session_id: str) -> bool:
                 break
     if remote_id is None:
         return False
-    c = _controller_conn
-    if c is not None:
-        c.send({"type": "close", "session_id": remote_id})
+    _notify_controller_close(remote_id)
     _close_controller_session(remote_id)
     return True
 

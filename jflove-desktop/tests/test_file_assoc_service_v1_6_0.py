@@ -314,7 +314,11 @@ def test_set_and_get_still_work_with_registry_writers_poisoned(isolated, monkeyp
 def test_set_only_touches_its_own_config_file(isolated):
     """`set()` 的落盘范围仅限 FILE_ASSOC_FILE（不碰系统默认程序、不写别的文件）。"""
     file_assoc_service.set(["log", "md"])
-    assert [p.name for p in isolated.storage.iterdir()] == [isolated.config.name]
+    names = sorted(p.name for p in isolated.storage.iterdir())
+    expected = sorted([isolated.config.name] + (
+        [".local-dek"] if (isolated.storage / ".local-dek").exists() else []
+    ))
+    assert names == expected
 
 
 # ── 7. open_system_defaults（§7.1 #16） ──────────────────────────────
