@@ -1,0 +1,49 @@
+# 2026-12-21 Windows KVM VM（jflove-win10，v1.12.2 CI 安装包）修复后实机验证
+
+## 场景 A：同路径存在旧注册（旧 mount_id）→ v1.12.2 挂载恢复正常
+
+操作：v1.12.1 曾启用同路径挂载 503dad91；kill 应用（CfAPI 注册残留）→ 删除
+storage/mounts_vmtest.json（等效“配置丢失”）→ 重启应用 → 新建挂载点（同路径 C:\jf\mount-1120）
+→ mount.set_enabled。
+
+[2026-12-21 14:19:30] CfRegisterSyncRoot 未成功 mount=ed49715b hr=0x80070057（尝试更新已存在的注册）
+[2026-12-21 14:19:30] CfAPI 挂载就绪 mount=ed49715b root=C:\jf\mount-1120
+[2026-12-21 14:19:30] 系统挂载已启用：id=ed49715b backend=cfapi
+mount.set_enabled 返回 {"ok": true, "system_mount": true}
+（重复一次于 14:25:54，mount=024aee28，同样成功）
+
+说明：本条日志里 `CfRegisterSyncRoot` 的 0x80070057 后**直接** `CfConnectSyncRoot` 成功
+（该次 `_register()` 的 `UPDATE` 成功更新了旧注册）——**没有走到**“连接失败 → 注销陈旧注册
+→ 重连”的重试分支。即：v1.12.2 在 VM 里恢复了该场景的挂载，但**重试分支本身**的 VM
+证据见场景 B（失败分支）与测试（ctypes stub 覆盖成功分支）。
+
+## 场景 B：同路径已被**在用的**挂载连接（connect 0x8007017A）→ 归属=JFLove 但注销失败 → 安全放弃
+
+新建重复路径挂载（C:\jf\mount-1120 已被在用挂载 503dad91 连接）→ enable：
+
+[2026-12-21 14:05:50] CfRegisterSyncRoot 未成功 mount=6b4b8fef hr=0x80070057（尝试更新已存在的注册）
+[2026-12-21 14:05:50] 注销陈旧注册失败 mount=6b4b8fef hr=0x8007017C（放弃重试）
+[2026-12-21 14:05:50] CfConnectSyncRoot 失败 mount=6b4b8fef hr=0x8007017A
+mount.set_enabled 返回 {"ok": true, "system_mount": false}
+
+[2026-12-21 14:23:17~57] 同场景 mount=c7b13d87 反复重试，均：
+CfConnectSyncRoot 失败 hr=0x8007017A → 注销陈旧注册失败 hr=0x8007017C（放弃重试）→ system_mount=false
+→ 在用的挂载 503dad91 未被破坏（CfAPI 挂载就绪 / 系统挂载已启用保持）。
+
+**这证实了“连接失败分支”会先核归属（JFLove）→ 注销失败 → 中止重试，不会破坏在用挂载。**
+
+## 场景 C：修复后仍可正常水合 / 写回
+
+- 1.2GB big-1120.bin via CfAPI：`Get-FileHash` SHA256 = 0132D22D00D17B38AC7CAA8229A0F44CD0E7ED76BF7A53880C0A07A4D4D75333，5.5s
+- 50MB small-1120.bin：0.2s，SHA256 一致（E5477FBD…）
+- 写 `from-win-1122.txt`（19 B）→ 30s 内自动上传到远端目录
+- 停服务端读 → `failed(download)` + error；重启后 retry 成功
+
+## 关于 v1.12.1 的 0x8007017A 复现（09:58）的如实说明
+
+2026-12-21 09:58（v1.12.1）确实记录到 `CfRegisterSyncRoot 0x80070057` +
+`CfConnectSyncRoot 0x8007017A` 并 `system_mount=false`（见 cfapi-stale-registration-vm-log.txt）；
+其触发条件按 Windows 文档对应 `ERROR_CLOUD_FILE_ALREADY_CONNECTED`。本次修复对
+“连接失败”分支的处置是：先核对 sync root 归属（ProviderName == JFLove）才注销并重试；
+归属不符或注销失败一律放弃，绝不注销。成功分支（注销 → 重注册 → 重连）由单元测试与
+ctypes stub 覆盖（见 `tests/test_mount_cfapi_v1_7_0.py`）。
