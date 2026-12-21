@@ -1,0 +1,6 @@
+[2026-12-21 19:27:25] [INFO] [src.utils.mount_cfapi] CfAPI ���ؾ��� mount=v1123probe root=C:\cf-v1123-probe
+start=True external_cache=True
+add=True
+elapsed=2.0s len=1048576 sha_match=True calls=[('slow.bin', 0, 1048576)]
+nofixed_timeout=2.0s len=16 match=True
+DONE

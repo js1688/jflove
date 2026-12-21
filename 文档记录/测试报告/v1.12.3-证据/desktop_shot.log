@@ -1,0 +1,11 @@
+Sandboxing disabled by user.
+QRhiGles2: Failed to create temporary context
+QRhiGles2: Failed to create context
+Failed to create RHI for backend: OpenGL
+[1221/193005.188299:WARNING:/home/qt/work/qt/qtwebengine/src/core/web_engine_library_info.cpp:63] Command line switch --webengine-resources-path not passed to renderer process
+[1221/193005.188288:WARNING:/home/qt/work/qt/qtwebengine/src/core/web_engine_library_info.cpp:63] Command line switch --webengine-resources-path not passed to renderer process
+[1221/193005.192894:WARNING:/home/qt/work/qt/qtwebengine/src/core/web_engine_library_info.cpp:63] Command line switch --webengine-locales-path not passed to renderer process
+[1221/193005.192896:WARNING:/home/qt/work/qt/qtwebengine/src/core/web_engine_library_info.cpp:63] Command line switch --webengine-locales-path not passed to renderer process
+[2026-12-21 19:30:05] [INFO] [src.ui.web_shell] 宿主默认动作处置完成：10/13 项（白名单按名解析）
+[2026-12-21 19:30:14] [INFO] [src.ui.web_shell] 窗口已最小化到系统托盘
+[verify] grab 1180x760 save=True out=/tmp/jf-desktop.png

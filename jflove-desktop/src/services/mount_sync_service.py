@@ -32,6 +32,7 @@ import threading
 from typing import Callable
 import time
 
+from src.config.settings import USER_DATA_DIR
 from src.services import file_service
 from src.utils import mount_index, mount_vfs
 from src.utils.http_client import http_client
@@ -42,6 +43,10 @@ logger = get_logger(__name__)
 
 #: 已启用的系统级挂载会话（mount_id → CfAPI / FUSE 实例）
 _vfs: dict[str, object] = {}
+
+#: 正在等待某下载任务完成的区间取数回调数（task_id → 计数）。
+#: 单个区间的 CANCEL_FETCH_DATA 不能取消被其他区间共享的同一个下载任务。
+_fetch_task_waiters: dict[str, int] = {}
 
 #: 自动同步线程（mount_id → _AutoSync）
 _sync_workers: dict[str, "_AutoSync"] = {}
@@ -168,6 +173,86 @@ def _backing_path(mount: dict, rel_path: str, vfs: object | None = None) -> str:
     return _local_path(mount, rel_path)
 
 
+#: CfAPI 下载任务暂存根目录。**必须在 `LOCAL_STORAGE_DIR` 之外**：
+#: `local_crypto.migrate_storage_files()` 启动时会递归加密 storage 下所有
+#: `*.json`，放在里面会把用户下载的 JSON 内容与 `.jflove-part.json` 续传
+#: 元数据改写成密文（v1.12.3 审查 S1）。
+MOUNT_CACHE_ROOT = os.path.join(USER_DATA_DIR, "mount_cache")
+
+
+def _cache_dir(mount_id: str) -> str:
+    """CfAPI 挂载下载任务的本地暂存目录。
+
+    不能直接下载到挂载根目录里的占位文件：`download_to_file` 会先写 `.part`
+    再 `os.replace`，把 Windows 占位文件替换成普通文件，破坏 CfAPI 元数据。
+    """
+    return os.path.join(MOUNT_CACHE_ROOT, mount_id)
+
+
+def _safe_rel(rel_path: str) -> str:
+    """
+    校验相对路径并归一化为 `a/b` 形式（拒绝绝对路径与 `..` 穿越）。
+
+    缓存路径由渲染层传入的 rel_path 拼成；不做校验时 `mount.release`
+    可借 `../..` 删除 `USER_DATA_DIR` 下任意文件（v1.12.3 审查 S2）。
+    """
+    text = str(rel_path or "").replace("\\", "/")
+    if not text or text.startswith("/"):
+        raise ValueError("非法挂载路径")
+    parts = [p for p in text.split("/") if p not in ("", ".")]
+    if not parts or any(p == ".." for p in parts):
+        raise ValueError("非法挂载路径")
+    if ":" in parts[0]:
+        raise ValueError("非法挂载路径")
+    return "/".join(parts)
+
+
+def _cache_path(mount: dict, rel_path: str) -> str:
+    """相对路径 → CfAPI 暂存缓存文件绝对路径（含路径穿越校验）"""
+    rel = _safe_rel(rel_path)
+    root = os.path.abspath(_cache_dir(mount["id"]))
+    target = os.path.abspath(os.path.join(root, rel.replace("/", os.sep)))
+    if os.path.commonpath([root, target]) != root:
+        raise ValueError("非法挂载路径")
+    return target
+
+
+def _download_save_path(mount: dict, rel_path: str) -> str:
+    """下载任务写盘路径：CfAPI 写独立暂存缓存，FUSE 直接写底层真实路径"""
+    vfs = _vfs.get(mount["id"])
+    if bool(getattr(vfs, "external_cache", False)):
+        return _cache_path(mount, rel_path)
+    return _backing_path(mount, rel_path, vfs)
+
+
+def _cache_ready(
+    mount: dict, rel_path: str, vfs: object | None = None,
+    expected_size: int | None = None,
+) -> bool:
+    """CfAPI 暂存缓存是否已完整下载（大小与索引一致）"""
+    vfs = vfs if vfs is not None else _vfs.get(mount["id"])
+    if not bool(getattr(vfs, "external_cache", False)):
+        return False
+    try:
+        cache = _cache_path(mount, rel_path)
+    except ValueError:
+        return False
+    try:
+        if not os.path.isfile(cache):
+            return False
+        cached_size = os.path.getsize(cache)
+    except OSError:
+        return False
+    if expected_size is None:
+        row = next(
+            (r for r in mount_index.list_files(mount["id"])
+             if r["rel_path"] == rel_path),
+            None,
+        )
+        expected_size = int((row or {}).get("size") or 0)
+    return cached_size == int(expected_size)
+
+
 def _iter_local_files(root: str):
     """遍历本地缓存里的普通文件（跳过下载中的临时文件）"""
     for dirpath, _dirnames, filenames in os.walk(root):
@@ -189,14 +274,46 @@ def _iter_local_files(root: str):
 
 def _remove_local(mount: dict, rel_path: str) -> bool:
     """删除本地缓存文件（并清理空父目录），**不动远端**"""
-    path = _backing_path(mount, rel_path)
-    if not os.path.isfile(path):
+    # 渲染层/桥传入的 rel_path 可能带 `..`（v1.12.3 审查 S2）：本地路径
+    # 必须限制在挂载根之内，否则 release 可删挂载目录之外的任意文件。
+    try:
+        safe_rel = _safe_rel(rel_path)
+    except ValueError:
         return False
+    rel_path = safe_rel
+    path = _backing_path(mount, rel_path)
+    try:
+        root_abs = os.path.abspath(_local_root(mount))
+        if os.path.commonpath([root_abs, os.path.abspath(path)]) != root_abs:
+            return False
+    except ValueError:
+        return False
+
+    # CfAPI 下载任务的暂存缓存与挂载目录分离存放：释放/远端删除时一并清理
+    cache_removed = False
+    try:
+        cache = _cache_path(mount, rel_path)
+    except ValueError:
+        cache = ""
+    if cache and os.path.abspath(cache) != os.path.abspath(path):
+        for candidate in (
+            cache, cache + ".part", cache + ".jflove-part.json",
+            cache + ".jflove-part.json.tmp",
+        ):
+            try:
+                if os.path.isfile(candidate):
+                    os.remove(candidate)
+                    cache_removed = True
+            except OSError:
+                pass
+
+    if not os.path.isfile(path):
+        return cache_removed
     try:
         os.remove(path)
     except OSError as e:
         logger.warning("删除本地缓存失败 rel=%s: %s", rel_path, type(e).__name__)
-        return False
+        return cache_removed
 
     root = os.path.abspath(_local_root(mount))
     parent = os.path.dirname(path)
@@ -211,6 +328,55 @@ def _remove_local(mount: dict, rel_path: str) -> bool:
             break
         parent = os.path.dirname(parent)
     return True
+
+
+def _cleanup_cfapi_cache(mount: dict) -> int:
+    """
+    CfAPI：占位已完全水合后删除对应的暂存缓存，避免大文件长期双份占盘。
+
+    占位仍是脱水/部分水合时保留缓存（后续 FETCH_DATA 直接切区间）。
+    """
+    mount_id = mount["id"]
+    vfs = _vfs.get(mount_id)
+    if vfs is None or not bool(getattr(vfs, "external_cache", False)):
+        return 0
+    root = _cache_dir(mount_id)
+    if not os.path.isdir(root):
+        return 0
+    removed = 0
+    with _state_lock:
+        active = set(_hydrating.get(mount_id, set())) | set(
+            _syncing.get(mount_id, {}).keys(),
+        )
+    for rel, _st in list(_iter_local_files(root)):
+        # 正在水合/下载的文件可能仍有回调在读缓存，本轮不删
+        if rel in active:
+            continue
+        try:
+            if not vfs.is_cached(rel):
+                continue
+        except Exception:  # noqa: BLE001 - 判定失败保留缓存
+            continue
+        try:
+            os.remove(os.path.join(root, rel.replace("/", os.sep)))
+            removed += 1
+        except OSError:
+            pass
+        for suffix in (".part", ".jflove-part.json", ".jflove-part.json.tmp"):
+            try:
+                leftover = os.path.join(root, rel.replace("/", os.sep) + suffix)
+                if os.path.isfile(leftover):
+                    os.remove(leftover)
+            except OSError:
+                pass
+    return removed
+
+
+def purge_cache(mount_id: str) -> None:
+    """删除某挂载点的 CfAPI 下载暂存缓存目录（删除挂载点时调用）"""
+    import shutil
+
+    shutil.rmtree(_cache_dir(mount_id), ignore_errors=True)
 
 
 def note_local_change(mount_id: str, rel_path: str) -> None:
@@ -270,6 +436,10 @@ def _reap_transfers(mount: dict) -> None:
     done: list[tuple[str, str]] = []
     with _state_lock:
         current = dict(_syncing.get(mount_id, {}))
+        # 与 _syncing 同一把锁下快照「下载中」集合：避免第一轮回收与
+        # `_fetch_range` / `_download_to_local` 的 `_mark_download_done`
+        # 交错后，把已结束的下载误判成上传（会把缓存/占位当本地新增上传）。
+        download_snapshot = set(_download_rels.get(mount_id, set()))
 
     for rel, task_id in current.items():
         # 审查 R3：提交中的占位不是"任务消失"，绝不能当 gone 清掉（否则单飞失效）
@@ -281,6 +451,12 @@ def _reap_transfers(mount: dict) -> None:
             continue
         status = getattr(task.status, "value", task.status)
         if status == "completed":
+            if rel in _download_rels.get(mount_id, set()):
+                # CfAPI 下载任务写的是独立暂存缓存（不是挂载根目录里的占位）：
+                # 索引里的 size/mtime 本来就是远端值，不能拿缓存文件的 mtime 覆盖
+                # （否则占位 mtime != 索引，会被本地扫描误判为本地修改）。
+                done.append((rel, "completed"))
+                continue
             path = _backing_path(mount, rel)
             try:
                 st = os.stat(path)
@@ -318,7 +494,7 @@ def _reap_transfers(mount: dict) -> None:
         if task is not None:
             kind = getattr(getattr(task, "kind", None), "value", "upload")
         else:
-            kind = "download" if is_download else "upload"
+            kind = "download" if (is_download or rel in download_snapshot) else "upload"
         with _state_lock:
             _syncing.get(mount_id, {}).pop(rel, None)
             if kind == "download":
@@ -335,6 +511,8 @@ def _reap_transfers(mount: dict) -> None:
                         _download_failed.get(mount_id, {}).get(rel) or "下载任务已丢失"
                     )
                 elif reason == "cancelled":
+                    _download_failed.get(mount_id, {}).pop(rel, None)
+                else:
                     _download_failed.get(mount_id, {}).pop(rel, None)
                 _download_rels.get(mount_id, set()).discard(rel)
                 continue
@@ -641,7 +819,9 @@ def reconcile_mount(mount: dict, quiet: bool = False) -> dict:
     }
 
 
-def _is_cached(mount: dict, rel_path: str, local: str) -> bool:
+def _is_cached(
+    mount: dict, rel_path: str, local: str, expected_size: int | None = None,
+) -> bool:
     """
     判断文件是否已缓存到本地。
 
@@ -651,9 +831,14 @@ def _is_cached(mount: dict, rel_path: str, local: str) -> bool:
     vfs = _vfs.get(mount["id"])
     if vfs is not None:
         try:
-            return bool(vfs.is_cached(rel_path))
+            if bool(vfs.is_cached(rel_path)):
+                return True
         except Exception as e:  # noqa: BLE001 - 判定失败退回文件系统探测
             logger.warning("查询缓存状态失败 rel=%s: %s", rel_path, type(e).__name__)
+        # CfAPI：下载任务完成后内容已完整落到本地暂存缓存（平台随时可从缓存
+        # 水合占位），不能因为占位尚未写回就显示「在线」——v1.12.3 修复
+        # 「大文件下载中→在线」的回落。
+        return _cache_ready(mount, rel_path, vfs, expected_size=expected_size)
     return os.path.isfile(local)
 
 
@@ -725,9 +910,7 @@ def list_files(mount: dict) -> list[dict]:
         kind = getattr(getattr(task, "kind", None), "value", "upload")
         task_status = getattr(getattr(task, "status", None), "value", "")
 
-        if rel in hydrating:
-            state, direction, percent = "downloading", "download", 0
-        elif task_id is not None:
+        if task_id is not None:
             if kind == "download":
                 state, direction = "downloading", "download"
             elif task_status == "hashing":
@@ -739,14 +922,18 @@ def list_files(mount: dict) -> list[dict]:
             else:
                 state, direction = "uploading", "upload"
             percent = progress.get(task_id, 0)
+        elif rel in hydrating:
+            state, direction, percent = "downloading", "download", 0
         elif rel in failed:
             state, direction, percent = "failed", "upload", 0
         elif rel in dirty:
             state, direction, percent = "pending", "upload", 0
-        elif rel in download_failed and not _is_cached(mount, rel, local):
+        elif rel in download_failed and not _is_cached(
+            mount, rel, local, expected_size=int(row.get("size") or 0),
+        ):
             # v1.12.0：下载（水合）失败必须保留失败态与原因，不能静默回落为「在线」
             state, direction, percent = "failed", "download", 0
-        elif _is_cached(mount, rel, local):
+        elif _is_cached(mount, rel, local, expected_size=int(row.get("size") or 0)):
             state, direction, percent = "synced", "", 100
         else:
             state, direction, percent = "online", "", 0
@@ -900,18 +1087,22 @@ def _ensure_download_task(mount: dict, rel_path: str, target: dict | None = None
                 continue
             if task_id:
                 existing = getattr(transfer_manager, "get_task", None)
-                task = existing(task_id) if existing else None
-                if task is None:
+                if existing is None:
                     # 测试替身（无 get_task）：按旧语义认为任务在跑
                     return task_id
-                status = getattr(getattr(task, "status", None), "value", "")
-                if status in ("pending", "hashing", "running"):
-                    return task_id
+                task = existing(task_id)
+                if task is not None:
+                    status = getattr(getattr(task, "status", None), "value", "")
+                    if status in ("pending", "hashing", "running"):
+                        return task_id
+                # task 已不存在（clear_finished 清掉）或已结束：陈旧登记，重新提交。
+                # v1.12.3 审查：此前把 None 当"测试替身"直接返回过期 task_id，
+                # 导致下一次水合直接失败「下载任务已丢失」。
             # 抢到提交权（占位）
             _syncing.setdefault(mount_id, {})[rel_path] = "__submitting__"
             _download_rels.setdefault(mount_id, set()).add(rel_path)
-            # 先清下载失败态：本次要重新下载
-            _download_failed.get(mount_id, {}).pop(rel_path, None)
+            # 注意：不要在这里清 `_download_failed` —— 新任务成功后才清
+            # （v1.12.3 审查：提交前清会把旧失败原因丢掉，invalidated 后又没重新下）。
             break
 
     try:
@@ -924,7 +1115,7 @@ def _ensure_download_task(mount: dict, rel_path: str, target: dict | None = None
         if target is None:
             raise ValueError("文件不在挂载点索引中，请先刷新")
 
-        local = _backing_path(mount, rel_path)
+        local = _download_save_path(mount, rel_path)
         parent = os.path.dirname(local)
         if parent:
             os.makedirs(parent, exist_ok=True)
@@ -953,6 +1144,20 @@ def _ensure_download_task(mount: dict, rel_path: str, target: dict | None = None
     return task_id
 
 
+def _trigger_cfapi_hydrate(mount: dict, rel_path: str) -> None:
+    """CfAPI：下载任务提交后触发占位水合（把暂存缓存内容写回占位）"""
+    vfs = _vfs.get(mount["id"])
+    if vfs is None or not bool(getattr(vfs, "external_cache", False)):
+        return
+    hydrate = getattr(vfs, "hydrate_async", None)
+    if hydrate is None:
+        return
+    try:
+        hydrate(rel_path)
+    except Exception as e:  # noqa: BLE001 - 触发水合失败由状态/重试兜底
+        logger.warning("触发 CfAPI 水合失败 rel=%s: %s", rel_path, type(e).__name__)
+
+
 def download_file(mount: dict, rel_path: str) -> dict:
     """
     提交下载任务（把远端文件缓存到本地目录）。
@@ -965,6 +1170,7 @@ def download_file(mount: dict, rel_path: str) -> dict:
     :raises ValueError: 文件不在索引中
     """
     task_id = _ensure_download_task(mount, rel_path)
+    _trigger_cfapi_hydrate(mount, rel_path)
     return {"task_id": task_id, "local_path": _local_path(mount, rel_path)}
 
 
@@ -978,6 +1184,7 @@ def retry_download(mount: dict, rel_path: str) -> dict:
         _download_failed.get(mount["id"], {}).pop(rel_path, None)
         _retry_at.get(mount["id"], {}).pop(rel_path, None)
     task_id = _ensure_download_task(mount, rel_path)
+    _trigger_cfapi_hydrate(mount, rel_path)
     return {"task_id": task_id, "local_path": _local_path(mount, rel_path)}
 
 
@@ -1000,52 +1207,195 @@ def _remote_rel(mount: dict, rel_path: str) -> str:
     return "/".join(p for p in [_prefix_of(mount), rel_path] if p)
 
 
+def _wait_download_task(
+    task_id: str,
+    guard: "Callable[[], bool] | None" = None,
+    on_progress: "Callable[[int, int], None] | None" = None,
+) -> str:
+    """
+    等待下载任务结束（CfAPI 区间水合用），期间持续上报进度。
+
+    不传固定总超时：大文件在慢链路上的下载可能远超 120 秒；平台回调超时由
+    `CfReportProviderProgress` 续命（见 `mount_cfapi`），任务失败/取消或
+    `guard` 失效（回调已被平台撤销）立即结束等待。
+
+    :param task_id: 传输任务 ID
+    :param guard: 可选；返回 False 表示该次取数已取消/被取代
+    :param on_progress: 可选；进度回调 fn(已传输字节, 总字节)
+    :returns: completed / failed / cancelled / missing / invalidated
+    """
+    task = None
+    getter = getattr(transfer_manager, "get_task", None)
+    if getter is not None:
+        task = getter(task_id)
+    if task is None:
+        return "missing"
+    last_report = 0.0
+    done = getattr(task, "done_event", None)
+    while True:
+        if guard is not None and not guard():
+            return "invalidated"
+        status_value = getattr(getattr(task, "status", None), "value", "")
+        finished = (
+            done.is_set() if done is not None
+            else status_value in ("completed", "failed", "cancelled")
+        )
+        if finished:
+            return task.result_status or status_value or "failed"
+        if on_progress is not None:
+            now = time.monotonic()
+            if now - last_report >= 0.5:
+                last_report = now
+                try:
+                    on_progress(int(task.transferred), int(task.file_size))
+                except Exception:  # noqa: BLE001 - 进度上报失败不影响下载
+                    pass
+        if done is not None:
+            done.wait(timeout=0.2)
+        else:
+            time.sleep(0.2)
+
+
 def _fetch_range(
     mount: dict, rel_path: str, offset: int, length: int,
     guard: "Callable[[], bool] | None" = None,
+    on_progress: "Callable[[int, int], None] | None" = None,
 ) -> bytes:
     """
-    CfAPI 水合回调：只取平台要求的那一段（v1.11.4 / v1.12.0 统一传输）。
+    CfAPI 水合回调：通过传输任务下载整文件到暂存缓存，再返回平台要求的区间。
 
-    区间取数保留（避免每次回调整文件下载）；失败时记录下载失败态（供界面
-    显示「失败（下载）」并允许重试），不清成「在线」。
+    v1.12.3：不再直接调 `file_service.download_range`（绕过 `transfer_manager`，
+    传输任务页没有记录、不可取消/重试）。现在：
+      1. `_ensure_download_task` 提交/复用同一文件的下载任务（单飞）；
+      2. 等待任务结束，期间 `on_progress` 上报进度（供 CfAPI 重置平台 60s 超时）；
+      3. 成功后从暂存缓存切出 `[offset, offset+length)` 交给平台写回占位；
+      4. 失败保留 `_download_failed`（界面显示「失败（下载）」），不回落「在线」。
 
-    审查 R5：CfAPI 超时后会作废该次取数；`guard` 为「本次取数仍有效」的
-    检查回调（由调用方传入），失效时**不做**任何成功侧效应（不清失败态、
-    不标记已取），直接抛 TimeoutError。
+    审查 R5：`guard` 为「本次取数仍有效」的检查回调，失效时**不做**任何成功侧效应。
 
     :param mount: 挂载点配置
     :param rel_path: 相对挂载点根的路径
     :param offset: 起始偏移
     :param length: 期望字节数
     :param guard: 可选；返回 False 表示该次取数已被取消/取代
+    :param on_progress: 可选；进度回调 fn(已完成字节, 总字节)
     :returns: 该区间明文（文件尾可能短于 length）
     """
-    remote_rel = _remote_rel(mount, rel_path)
+    mount_id = mount["id"]
     with _state_lock:
-        _hydrating.setdefault(mount["id"], set()).add(rel_path)
+        _hydrating.setdefault(mount_id, set()).add(rel_path)
     try:
-        data = file_service.download_range(
-            int(mount["disk_id"]), remote_rel, offset, length,
-        )
         if guard is not None and not guard():
             raise TimeoutError("区间取数已被取消")
-        with _state_lock:
-            _download_failed.get(mount["id"], {}).pop(rel_path, None)
-        _mark_fetched(mount["id"], rel_path)
-        return data
-    except Exception as e:
-        # 审查 R5/N3：guard 已失效（本次取数被取消/取代）时，迟到失败也不能写状态
-        invalidated = guard is not None and not guard()
-        if not invalidated:
+
+        # 缓存命中：平台对同一文件可能分多次回调（不同区间），暂存缓存已完整
+        # 且与索引大小一致时直接切区间，不重复提交下载任务。
+        vfs = _vfs.get(mount_id)
+        if bool(getattr(vfs, "external_cache", False)):
             with _state_lock:
-                _download_failed.setdefault(mount["id"], {})[rel_path] = (
+                busy = rel_path in _syncing.get(mount_id, {})
+            row = next(
+                (r for r in mount_index.list_files(mount_id)
+                 if r["rel_path"] == rel_path),
+                None,
+            )
+            expected_size = int((row or {}).get("size") or -1)
+            if (
+                expected_size >= 0
+                and not busy
+                and _cache_ready(mount, rel_path, vfs, expected_size=expected_size)
+            ):
+                cache = _cache_path(mount, rel_path)
+                with open(cache, "rb") as f:
+                    f.seek(max(0, int(offset)))
+                    data = f.read(max(0, int(length)))
+                if guard is not None and not guard():
+                    raise TimeoutError("区间取数已被取消")
+                with _state_lock:
+                    _download_failed.get(mount_id, {}).pop(rel_path, None)
+                _mark_fetched(mount_id, rel_path)
+                return data
+
+        try:
+            task_id = _ensure_download_task(mount, rel_path)
+        except Exception as e:
+            if guard is not None and not guard():
+                raise TimeoutError("区间取数已被取消") from e
+            with _state_lock:
+                _download_failed.setdefault(mount_id, {})[rel_path] = (
                     str(e) or "下载失败"
                 )
-        raise
+            raise
+
+        with _state_lock:
+            _fetch_task_waiters[task_id] = _fetch_task_waiters.get(task_id, 0) + 1
+        try:
+            result = _wait_download_task(
+                task_id, guard=guard, on_progress=on_progress,
+            )
+        finally:
+            with _state_lock:
+                left = _fetch_task_waiters.get(task_id, 1) - 1
+                if left <= 0:
+                    _fetch_task_waiters.pop(task_id, None)
+                else:
+                    _fetch_task_waiters[task_id] = left
+        if result == "invalidated":
+            # 平台撤销了**本区间**的取数（CANCEL_FETCH_DATA 可能只是子区间）。
+            # 只有没有任何其他区间还在等这个共享下载任务时才取消它；
+            # 同时清掉本文件的单飞登记，避免下一次回调复用正在取消的任务。
+            with _state_lock:
+                still_waiting = _fetch_task_waiters.get(task_id, 0)
+            if still_waiting <= 0:
+                cancel = getattr(transfer_manager, "cancel", None)
+                if cancel is not None:
+                    try:
+                        cancel(task_id)
+                    except Exception:  # noqa: BLE001 - 取消失败不影响本次返回
+                        pass
+                _mark_download_done(mount_id, rel_path, task_id)
+            raise TimeoutError("区间取数已被取消")
+        if result != "completed":
+            missing = result == "missing"
+            if guard is not None and not guard():
+                raise TimeoutError("区间取数已被取消")
+            task = None
+            getter = getattr(transfer_manager, "get_task", None)
+            if getter is not None and not missing:
+                task = getter(task_id)
+            err = ""
+            if task is not None:
+                err = (getattr(task, "error", "") or "").strip()
+            if not err:
+                err = "下载任务已丢失" if missing else (
+                    "下载已取消" if result == "cancelled" else "下载失败"
+                )
+            with _state_lock:
+                _download_failed.setdefault(mount_id, {})[rel_path] = err
+            _mark_download_done(mount_id, rel_path, task_id)
+            raise RuntimeError(err)
+
+        cache = _cache_path(mount, rel_path)
+        try:
+            with open(cache, "rb") as f:
+                f.seek(max(0, int(offset)))
+                data = f.read(max(0, int(length)))
+        except OSError as e:
+            if guard is not None and not guard():
+                raise TimeoutError("区间取数已被取消") from e
+            with _state_lock:
+                _download_failed.setdefault(mount_id, {})[rel_path] = (
+                    "本地缓存读取失败"
+                )
+            raise ValueError("本地缓存读取失败") from e
+        _mark_download_done(mount_id, rel_path, task_id)
+        with _state_lock:
+            _download_failed.get(mount_id, {}).pop(rel_path, None)
+        _mark_fetched(mount_id, rel_path)
+        return data
     finally:
         with _state_lock:
-            _hydrating.get(mount["id"], set()).discard(rel_path)
+            _hydrating.get(mount_id, set()).discard(rel_path)
 
 
 def _download_to_local(mount: dict, rel_path: str, dest: str) -> None:
@@ -1071,6 +1421,8 @@ def _download_to_local(mount: dict, rel_path: str, dest: str) -> None:
         wait = getattr(transfer_manager, "wait_for_task", None)
         if wait is not None:
             try:
+                # 大文件兜底给足 30 分钟（保留原有限时，任务卡死时 FUSE 读
+                # 不能无限阻塞；任务失败/取消会正常结束 done_event）。
                 result = wait(task_id, timeout=1800)
             except TimeoutError as exc:
                 with _state_lock:
@@ -1132,8 +1484,8 @@ def enable_vfs(mount: dict) -> bool:
     vfs = mount_vfs.create_mount(
         mid,
         mount["local_path"],
-        fetch_range=lambda rel, off, ln, guard=None: _fetch_range(
-            mount, rel, off, ln, guard=guard),
+        fetch_range=lambda rel, off, ln, guard=None, on_progress=None: _fetch_range(
+            mount, rel, off, ln, guard=guard, on_progress=on_progress),
         download_to=lambda rel, dest: _download_to_local(mount, rel, dest),
         listing=lambda: mount_index.list_files(mid),
         on_local_change=lambda rel: note_local_change(mid, rel),
@@ -1338,6 +1690,11 @@ class _AutoSync(threading.Thread):
                                self.mount_id, type(e).__name__)
         _reap_transfers(self._mount)
         _flush_uploads(self._mount)
+        try:
+            _cleanup_cfapi_cache(self._mount)
+        except Exception as e:  # noqa: BLE001 - 清理失败不影响同步
+            logger.warning("清理挂载暂存缓存失败 id=%s: %s",
+                           self.mount_id, type(e).__name__)
 
     def stop(self) -> None:
         """请求停止并等待线程退出（幂等）"""

@@ -79,6 +79,13 @@ def _h_mount_update(p: dict) -> dict:
     )
 
     after = mount_service.get_mount(mount_id)
+    # 远端目录或磁盘变了：CfAPI 暂存缓存按 rel_path 复用，旧内容会与新区索引
+    # 大小相同而误命中（v1.12.3 审查 M6），必须清掉。
+    if (
+        (before.get("disk_id"), before.get("remote_path"))
+        != (after.get("disk_id"), after.get("remote_path"))
+    ):
+        mount_sync_service.purge_cache(mount_id)
     if before.get("enabled") and (after.get("local_path") or "") != old_local:
         # 系统挂载绑在旧目录上：先卸载，再按新目录挂回
         mount_sync_service.disable_vfs(mount_id)
@@ -95,6 +102,7 @@ def _h_mount_delete(p: dict) -> dict:
     from src.utils import mount_index
 
     mount_index.reset_mount(mount_id)
+    mount_sync_service.purge_cache(mount_id)
     return {"ok": True}
 
 
@@ -110,6 +118,9 @@ def _h_mount_set_enabled(p: dict) -> dict:
     mount_service.set_enabled(mount_id, enabled)
     if not enabled:
         mount_sync_service.disable_vfs(mount_id)
+        # 停用后本地暂存缓存不再有意义（重新启用会按需重新下载），清理避免
+        # 旧内容长期占盘；本地挂载目录里的已缓存文件不动（用户可见文件）。
+        mount_sync_service.purge_cache(mount_id)
         return {"ok": True, "system_mount": False}
 
     mount = mount_service.get_mount(mount_id)

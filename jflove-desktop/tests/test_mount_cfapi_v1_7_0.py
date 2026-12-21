@@ -338,3 +338,82 @@ def test_plain成功但归属他人时失败收尾也不得注销(monkeypatch):
     finally:
         mount._pool.shutdown(wait=False)
         shutil.rmtree(root, ignore_errors=True)
+
+
+# ── v1.12.3：水合等待期间上报进度 + 取消让在途取数失效 ────────────
+
+def test_区间取数带进度回调时不受固定总超时限制(monkeypatch):
+    """生产路径（有 on_progress）不设固定总超时：等任务期间由
+    CfReportProviderProgress 重置平台 60s 超时；成功结果正常返回。"""
+    root = tempfile.mkdtemp(prefix="jflove_cfapi_progress_")
+    seen: list[tuple[str, int, int]] = []
+
+    def fetch_range(rel, offset, length, guard=None, on_progress=None):  # noqa: ANN001
+        seen.append((rel, offset, length))
+        if on_progress:
+            on_progress(5, 10)
+        return b"abc"
+
+    mount = mc.WinCfapiMount("test-progress", root, fetch_range=fetch_range)
+    try:
+        # timeout=0 也不会超时：有 on_progress 时固定总超时被忽略
+        assert mount._fetch_with_timeout("x.bin", 0, 3, timeout=0.0,
+                                         on_progress=lambda d, t: None) == b"abc"
+        assert seen == [("x.bin", 0, 3)]
+    finally:
+        mount._pool.shutdown(wait=False)
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def test_取消回调让同路径在途取数失效():
+    """CANCEL_FETCH_DATA（无区间参数）必须让该路径的在途取数 guard 失效（其他路径不受影响）"""
+    root = tempfile.mkdtemp(prefix="jflove_cfapi_cancel_")
+    mount = mc.WinCfapiMount("test-cancel", root, lambda rel: b"")
+    try:
+        gen_a = mount._next_fetch_gen("a.bin", 0, 100)
+        gen_b = mount._next_fetch_gen("b.bin", 0, 100)
+        info = mc._CF_CALLBACK_INFO()
+        ident = "a.bin".encode("utf-8")
+        buf = ctypes.create_string_buffer(ident, len(ident))
+        info.FileIdentity = ctypes.cast(buf, ctypes.c_void_p)
+        info.FileIdentityLength = len(ident)
+        mount._on_cancel_fetch_data(ctypes.pointer(info), None)
+        assert mount._is_fetch_current(gen_a) is False
+        assert mount._is_fetch_current(gen_b) is True
+    finally:
+        mount._pool.shutdown(wait=False)
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def test_取消回调只失效重叠区间():
+    """v1.12.3 审查 M3：CANCEL 带区间参数时只失效重叠区间（子区间口径）"""
+    root = tempfile.mkdtemp(prefix="jflove_cfapi_cancel_range_")
+    mount = mc.WinCfapiMount("test-cancel-range", root, lambda rel: b"")
+    try:
+        overlap = mount._next_fetch_gen("a.bin", 0, 100)     # 与 [60,100) 重叠
+        partial = mount._next_fetch_gen("a.bin", 150, 50)    # 与 [60,100) 不重叠
+        disjoint = mount._next_fetch_gen("a.bin", 200, 100)
+        info = mc._CF_CALLBACK_INFO()
+        ident = "a.bin".encode("utf-8")
+        buf = ctypes.create_string_buffer(ident, len(ident))
+        info.FileIdentity = ctypes.cast(buf, ctypes.c_void_p)
+        info.FileIdentityLength = len(ident)
+
+        params = mc._CF_CALLBACK_PARAMETERS_CANCEL()
+        params.ParamSize = 24  # 文档口径：Cancel.FetchData(16) + 2*ULONG(8)
+        params.Cancel.Flags = 0
+        params.Cancel.FetchData.FileOffset = 60
+        params.Cancel.FetchData.Length = 40   # [60, 100) 与 [0,100) 重叠
+        mount._on_cancel_fetch_data(ctypes.pointer(info), ctypes.pointer(params))
+        assert mount._is_fetch_current(overlap) is False
+        assert mount._is_fetch_current(partial) is True
+        assert mount._is_fetch_current(disjoint) is True
+    finally:
+        mount._pool.shutdown(wait=False)
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def test_水合次数用进度上报函数():
+    """CfReportProviderProgress 绑定存在且可调用（签名 4 个参数）"""
+    assert hasattr(mc._cldapi, "CfReportProviderProgress")
+    assert hasattr(mc._cldapi, "CfHydratePlaceholder")

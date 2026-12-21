@@ -26,7 +26,9 @@ from __future__ import annotations
 import ctypes
 import os
 import threading
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import TimeoutError as _FutureTimeoutError
 from ctypes import wintypes
 from typing import Callable
 
@@ -137,6 +139,30 @@ class _FetchDataParams(ctypes.Structure):
         ("OptionalLength", ctypes.c_longlong),
         ("LastDehydrationTime", ctypes.c_longlong),
         ("LastDehydrationReason", wintypes.DWORD),
+    ]
+
+
+class _CancelFetchDataParams(ctypes.Structure):
+    """CANCEL_FETCH_DATA 的区间（可能是 FETCH_DATA 请求的子集）"""
+    _fields_ = [
+        ("FileOffset", ctypes.c_longlong),
+        ("Length", ctypes.c_longlong),
+    ]
+
+
+class _CancelParams(ctypes.Structure):
+    """CF_CALLBACK_PARAMETERS.Cancel（Flags + Cancel.FetchData 子区间）"""
+    _fields_ = [
+        ("Flags", wintypes.ULONG),
+        ("FetchData", _CancelFetchDataParams),
+    ]
+
+
+class _CF_CALLBACK_PARAMETERS_CANCEL(ctypes.Structure):
+    """CANCEL_FETCH_DATA 回调参数布局（与 CF_CALLBACK_PARAMETERS 等大）"""
+    _fields_ = [
+        ("ParamSize", wintypes.ULONG),
+        ("Cancel", _CancelParams),
     ]
 
 
@@ -379,6 +405,15 @@ _cldapi.CfExecute.argtypes = [
     ctypes.POINTER(_CF_OPERATION_INFO), ctypes.POINTER(_CF_OPERATION_PARAMETERS),
 ]
 _cldapi.CfExecute.restype = ctypes.c_long
+_cldapi.CfReportProviderProgress.argtypes = [
+    ctypes.c_longlong, ctypes.c_longlong, ctypes.c_longlong, ctypes.c_longlong,
+]
+_cldapi.CfReportProviderProgress.restype = ctypes.c_long
+_cldapi.CfHydratePlaceholder.argtypes = [
+    wintypes.HANDLE, ctypes.c_longlong, ctypes.c_longlong,
+    wintypes.DWORD, ctypes.c_void_p,
+]
+_cldapi.CfHydratePlaceholder.restype = ctypes.c_long
 _kernel32.CreateFileW.argtypes = [
     wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
     wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
@@ -417,6 +452,9 @@ class WinCfapiMount:
         self.sync_root = os.path.abspath(sync_root)
         self._fetch = fetch
         self._fetch_range = fetch_range
+        #: 下载任务写到挂载根目录之外的暂存缓存（见 mount_sync_service._cache_path），
+        #: 由 FETCH_DATA 回调从缓存读区间写回占位，避免破坏 CfAPI 占位元数据。
+        self.external_cache = True
         self._connection_key = 0
         self._registered = False
         self._connected = False
@@ -429,6 +467,8 @@ class WinCfapiMount:
         #: 注意：不能靠"新请求让旧请求失效" —— 多个 FETCH_DATA 回调会并发读不同区间。
         self._fetch_gen = 0
         self._fetch_invalidated: set[int] = set()
+        #: 取数代际 → 相对路径（CANCEL_FETCH_DATA 按路径让在途取数失效）
+        self._fetch_rel: dict[int, tuple[str, int, int]] = {}
         self._fetch_gen_lock = threading.Lock()
         # 必须持有回调引用，否则会被 GC 回收（系统线程回调崩溃）
         self._cb_fetch = _CF_CALLBACK(self._on_fetch_data)
@@ -437,8 +477,12 @@ class WinCfapiMount:
         self._cb_delete = _CF_CALLBACK(self._on_delete)
         self._cb_rename = _CF_CALLBACK(self._on_rename)
         self._cb_dehydrate = _CF_CALLBACK(self._on_dehydrate)
-        self._registrations = (_CF_CALLBACK_REGISTRATION * 7)(
+        self._cb_cancel_fetch = _CF_CALLBACK(self._on_cancel_fetch_data)
+        self._registrations = (_CF_CALLBACK_REGISTRATION * 8)(
             _CF_CALLBACK_REGISTRATION(CF_CALLBACK_TYPE_FETCH_DATA, self._cb_fetch),
+            _CF_CALLBACK_REGISTRATION(
+                CF_CALLBACK_TYPE_CANCEL_FETCH_DATA, self._cb_cancel_fetch,
+            ),
             _CF_CALLBACK_REGISTRATION(
                 CF_CALLBACK_TYPE_FETCH_PLACEHOLDERS, self._cb_placeholders,
             ),
@@ -744,7 +788,90 @@ class WinCfapiMount:
         except OSError:
             pass
 
+    def hydrate_async(self, rel_path: str) -> bool:
+        """
+        异步触发占位水合（v1.12.3：手动重试 / 预取下载完成后让占位真正落内容）。
+
+        同步读回调 `FETCH_DATA` 会复用/等待下载任务，并把暂存缓存里的区间写回占位。
+        这里在后台线程同步调用 `CfHydratePlaceholder`（整文件），避免阻塞调用方。
+
+        :returns: 是否已发起（文件不存在 / 平台调用失败返回 False）
+        """
+        local = os.path.join(self.sync_root, rel_path.replace("/", os.sep))
+        if self._closed or not os.path.isfile(local):
+            return False
+
+        def _run() -> None:
+            handle = _kernel32.CreateFileW(
+                local, _GENERIC_READ_WRITE,
+                wintypes.DWORD(0x7),  # FILE_SHARE_READ|WRITE|DELETE
+                None, _OPEN_EXISTING, _FILE_ATTRIBUTE_NORMAL, None,
+            )
+            if handle == _INVALID_HANDLE:
+                logger.warning("触发水合失败：打开占位失败 rel=%s error=%s",
+                               rel_path, ctypes.get_last_error())
+                return
+            try:
+                hr = _cldapi.CfHydratePlaceholder(
+                    handle, 0, -1, 0, None,  # CF_EOF=-1：整个文件
+                )
+                if hr < 0:
+                    logger.warning("CfHydratePlaceholder 失败 rel=%s hr=0x%08X",
+                                   rel_path, hr & 0xFFFFFFFF)
+            except Exception as e:  # noqa: BLE001 - 后台线程不能抛
+                logger.warning("CfHydratePlaceholder 异常 rel=%s: %s",
+                               rel_path, type(e).__name__)
+            finally:
+                _kernel32.CloseHandle(handle)
+
+        threading.Thread(
+            target=_run, name=f"jflove-hydrate-{self.mount_id}", daemon=True,
+        ).start()
+        return True
+
     # ── 系统回调 ──────────────────────────────────
+
+    def _on_cancel_fetch_data(self, info_ptr, params_ptr) -> None:  # noqa: ANN001
+        """CANCEL_FETCH_DATA：平台不再需要某区间，只让**重叠区间**的在途取数失效。
+
+        文档：Cancel.FetchData 可能是对应 FETCH_DATA 的子集（只取消一部分），
+        同文件其它区间的回调仍在等同一个共享下载任务，不能一起失效。
+        """
+        try:
+            info = info_ptr.contents
+            rel = self._identity_of(info)
+            if not rel:
+                return
+            cancel_offset = cancel_length = None
+            try:
+                if params_ptr:
+                    # 注意：平台给的 ParamSize 是文档口径「Cancel.FetchData
+                    # 大小 + 两个 ULONG」= 24（≠ ctypes 结构对齐后的 32），不能
+                    # 用 sizeof 做门槛；指针指向的是完整的 CF_CALLBACK_PARAMETERS，
+                    # 直接读字段即可。
+                    params = ctypes.cast(
+                        params_ptr, ctypes.POINTER(_CF_CALLBACK_PARAMETERS_CANCEL),
+                    ).contents
+                    cancel_offset = int(params.Cancel.FetchData.FileOffset)
+                    cancel_length = int(params.Cancel.FetchData.Length)
+            except Exception as e:  # noqa: BLE001 - 解析失败退回「整文件」口径
+                logger.warning("解析 CANCEL_FETCH_DATA 区间失败：%s",
+                               type(e).__name__)
+            with self._fetch_gen_lock:
+                for g, (r, off, ln) in self._fetch_rel.items():
+                    if r != rel:
+                        continue
+                    if cancel_offset is None or cancel_length is None:
+                        self._fetch_invalidated.add(g)
+                        continue
+                    if cancel_length <= 0:
+                        continue
+                    # 区间有交集即失效（平台可能只撤回部分字节）
+                    if off < cancel_offset + cancel_length and \
+                            cancel_offset < off + ln:
+                        self._fetch_invalidated.add(g)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("CANCEL_FETCH_DATA 回调异常: %s", type(e).__name__)
 
     def _on_fetch_data(self, info_ptr, params_ptr) -> None:  # noqa: ANN001
         """
@@ -763,12 +890,32 @@ class WinCfapiMount:
             offset = int(params.FetchData.RequiredFileOffset)
             length = int(params.FetchData.RequiredLength)
 
+            # 进度上报：`CfReportProviderProgress` 周期调用会重置平台对
+            # FETCH_DATA 回调的 60 秒超时（MS Learn 文档明确说明）。
+            conn_key = int(info.ConnectionKey)
+            transfer_key = int(info.TransferKey)
+            file_size = int(info.FileSize or 0)
+
+            def _report(done: int, total: int) -> None:
+                total_bytes = file_size or int(total or 0)
+                if total_bytes <= 0:
+                    return
+                try:
+                    _cldapi.CfReportProviderProgress(
+                        conn_key, transfer_key,
+                        total_bytes, min(int(done), total_bytes),
+                    )
+                except Exception:  # noqa: BLE001 - 进度上报失败不影响下载
+                    pass
+
             chunk = b""
             status = _STATUS_SUCCESS
             try:
                 if length > 0:
-                    # 生产路径：只取平台要求的那一段，不再整文件下载
-                    chunk = self._fetch_with_timeout(rel, offset, length)
+                    # 生产路径：只取平台要求的那一段；下载由传输任务完成
+                    chunk = self._fetch_with_timeout(
+                        rel, offset, length, on_progress=_report,
+                    )
             except Exception as e:  # noqa: BLE001 - 远端不可达必须快速失败
                 status = _STATUS_UNSUCCESSFUL
                 logger.warning("水合失败 rel=%s: %s", rel, type(e).__name__)
@@ -786,6 +933,8 @@ class WinCfapiMount:
             td.Buffer = ctypes.cast(buf, ctypes.c_void_p) if buf is not None else None
             td.Offset = offset
             td.Length = len(chunk)
+            # 平台可能在等待期间已撤销该请求（超时/取消）：此时 CfExecute 返回
+            # 失败并只记日志，不再额外写回。
             self._cf_execute(info, CF_OPERATION_TYPE_TRANSFER_DATA, op_params)
         except Exception as e:  # noqa: BLE001 - 回调不能抛异常到系统线程
             logger.warning("FETCH_DATA 回调异常: %s", type(e).__name__)
@@ -890,14 +1039,24 @@ class WinCfapiMount:
         op.RequestKey = info.RequestKey
         return op
 
-    def _next_fetch_gen(self) -> int:
+    def _next_fetch_gen(self, rel: str = "", offset: int = 0,
+                        length: int = 0) -> int:
         """开始一次新的取数：返回本请求的编号"""
         with self._fetch_gen_lock:
             self._fetch_gen += 1
             gen = self._fetch_gen
+            self._fetch_rel[gen] = (rel, int(offset), int(length))
             # 清理过老的已失效集合（只保留最近一小段，防止无限增长）
             if len(self._fetch_invalidated) > 256:
                 cutoff = gen - 256
+                self._fetch_invalidated = {
+                    g for g in self._fetch_invalidated if g > cutoff
+                }
+            if len(self._fetch_rel) > 512:
+                cutoff = gen - 512
+                self._fetch_rel = {
+                    g: r for g, r in self._fetch_rel.items() if g > cutoff
+                }
                 self._fetch_invalidated = {
                     g for g in self._fetch_invalidated if g > cutoff
                 }
@@ -918,32 +1077,45 @@ class WinCfapiMount:
         rel: str,
         offset: int = 0,
         length: int = 0,
-        timeout: float = FETCH_DATA_TIMEOUT_SECONDS,
+        timeout: float | None = FETCH_DATA_TIMEOUT_SECONDS,
+        on_progress: Callable[[int, int], None] | None = None,
     ) -> bytes:
         """
-        在线程池里取**平台要求的区间**并限时，避免系统线程被慢请求长期占用。
+        在线程池里取**平台要求的区间**。
 
-        - 有 `fetch_range`（生产）⇒ 只下载 `[offset, offset+length)`；
-        - 只有 `fetch`（旧调用/单测）⇒ 整文件下载后切片，保持兼容。
+        - 有 `fetch_range`（生产）⇒ 走传输任务下载整文件到暂存缓存后切区间；
+          生产路径 `_fetch_range` 支持 `on_progress`，等待期间持续调用
+          `CfReportProviderProgress` 重置平台 60s 超时，因此**不设固定总超时**
+          （`timeout=None`，任务失败/取消或 guard 失效结束）。
+        - 只有 `fetch`（旧调用/单测）⇒ 整文件下载后切片，保持兼容（带 timeout）。
+
+        v1.12.0 审查 M12：超时只从**真正开始执行**计起（排队等待不算），
+        且每次提交带代际号 —— 超时/被取代的结果直接判失败，不会再写回成功。
         """
-        # v1.12.0 审查 M12：超时只从**真正开始执行**计起（排队等待不算），
-        # 且每次提交带代际号 —— 超时/被取代的结果直接判失败，不会再写回成功。
-        gen = self._next_fetch_gen()
+        if self._closed:
+            raise TimeoutError("挂载已关闭")
+        gen = self._next_fetch_gen(rel, offset, length)
         started = threading.Event()
+        params: dict = {}
+        if self._fetch_range is not None:
+            try:
+                import inspect as _inspect
+
+                params = dict(_inspect.signature(self._fetch_range).parameters)
+            except (TypeError, ValueError):
+                params = {}
+        supports_progress = "on_progress" in params
 
         def _run_range() -> bytes:
             started.set()
             # 审查 R5：把「本次取数仍有效」的检查下传，迟到的成功不得清失败态
-            try:
-                import inspect as _inspect
-
-                params = _inspect.signature(self._fetch_range).parameters
-            except (TypeError, ValueError):
-                params = {}
+            kwargs: dict = {}
             if "guard" in params:
-                return self._fetch_range(
-                    rel, offset, length, guard=lambda: self._is_fetch_current(gen)
-                )
+                kwargs["guard"] = lambda: self._is_fetch_current(gen)
+            if supports_progress and on_progress is not None:
+                kwargs["on_progress"] = on_progress
+            if kwargs:
+                return self._fetch_range(rel, offset, length, **kwargs)
             return self._fetch_range(rel, offset, length)
 
         def _run_whole() -> bytes:
@@ -957,23 +1129,45 @@ class WinCfapiMount:
         else:
             raise ValueError("未提供 fetch_range / fetch")
 
-        # 先等任务真正开始（排队阶段不受 120s 限时约束）
+        # 先等任务真正开始（排队阶段不受限时约束）
         while not started.wait(timeout=0.05):
             if self._closed:
                 future.cancel()
+                self._invalidate_fetch(gen)
                 raise TimeoutError("挂载已关闭")
             if future.done():
                 break
         if self._closed:
             future.cancel()
-            raise TimeoutError("挂载已关闭")
-        try:
-            data = future.result(timeout=timeout)
-        except TimeoutError:
-            # 超时后不再等它；区间取数本身很小，后台线程会自行结束
-            future.cancel()
             self._invalidate_fetch(gen)
-            raise
+            raise TimeoutError("挂载已关闭")
+
+        # 生产区间路径（支持进度上报）不设固定总超时：由传输任务失败/取消、
+        # 平台 CANCEL_FETCH_DATA 或挂载关闭结束等待。
+        effective_timeout = timeout
+        if supports_progress and on_progress is not None:
+            effective_timeout = None
+        deadline = None if effective_timeout is None else time.monotonic() + effective_timeout
+        while True:
+            if future.done():
+                # 任务已结束：直接取结果/异常（包括取数内部抛出的 TimeoutError）
+                data = future.result()
+                break
+            if self._closed:
+                future.cancel()
+                self._invalidate_fetch(gen)
+                raise TimeoutError("挂载已关闭")
+            if deadline is not None and time.monotonic() >= deadline:
+                future.cancel()
+                self._invalidate_fetch(gen)
+                raise TimeoutError("区间取数超时")
+            if not self._is_fetch_current(gen):
+                raise TimeoutError("区间取数已被取消")
+            try:
+                data = future.result(timeout=0.2)
+                break
+            except _FutureTimeoutError:
+                continue
         if not self._is_fetch_current(gen):
             raise TimeoutError("区间取数已被取消")
         if self._fetch_range is None and length > 0:

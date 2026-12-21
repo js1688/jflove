@@ -333,8 +333,11 @@ password     → 网关认为公钥还没过 ⇒ 拒绝，只列 publickey
 - **下载统一进传输任务**：FUSE 水合 / 手动预取 / 重试都经 `transfer_manager.submit_download`
   （`_ensure_download_task` 按 `mount_id + rel_path` 单飞；并发同文件复用同一任务）。
 - **失败态**：下载失败写 `_download_failed` → 列表显示「失败（下载）+ 原因」并可「重试下载」，
-  不再回落「在线」；`cached=false`。CfAPI 区间水合不进任务列表（OS 按字节范围回调），
-  但失败同样记失败态并保留重试。
+  不再回落「在线」；`cached=false`。
+- **Windows CfAPI 水合（v1.12.3）**：同样走 `transfer_manager` 下载任务（任务页可见 / 可取消 / 可重试），
+  整文件下载到独立暂存缓存 `<USER_DATA_DIR>/mount_cache/<mount_id>/<rel>`（不能放 storage：
+  启动加密迁移会改 `*.json`），`FETCH_DATA` 按区间从缓存写回占位；等待期间用
+  `CfReportProviderProgress` 重置平台 60s 回调超时，不设固定总超时；大文件不再回落「在线」。
 - **挂载页重设计**：左侧挂载点列表；右侧目录式文件浏览（进入目录 / 返回上级）+ 搜索 +
   状态筛选 + 分页（每页 100）；15s 低频兜底；传输中只留一处汇总入口跳「传输任务」页。
 - **桥**：`mount.files` 支持分页参数（`dir_path/query/state/offset/limit`），旧调用保持兼容；
