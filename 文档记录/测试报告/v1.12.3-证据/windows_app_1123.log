@@ -1,0 +1,103 @@
+[2026-12-21 19:54:33] [INFO] [src.utils.input_method] 输入法配置：win32 平台使用系统原生 IME（无需 Qt 环境变量）
+[2026-12-21 19:54:34] [INFO] [src.utils.single_instance] 单实例：本进程是首实例（server=jflove-JFLove-JFLove，pid=4460）
+[2026-12-21 19:54:34] [INFO] [__main__] 本地存储加密迁移：0 个文件已加密，1 个已加密，0 个失败
+[2026-12-21 19:54:34] [INFO] [src.ui.web_shell] 宿主默认动作处置完成：10/13 项（白名单按名解析）
+[2026-12-21 19:54:34] [INFO] [src.ui.media_overlay] 媒体浮层模式：child（QWebEngineView 原生子控件，坐标相对父控件）
+[2026-12-21 19:54:34] [INFO] [src.bridge.sync] 同步引擎已就绪
+[2026-12-21 19:54:34] [INFO] [src.bridge.transfer] 传输管理器已就绪
+[2026-12-21 19:54:34] [INFO] [src.components.terminal_host] 终端通道已启动：127.0.0.1:49954
+[2026-12-21 19:54:34] [INFO] [src.ui.tray] 系统托盘已就绪
+[2026-12-21 19:54:34] [INFO] [src.ui.web_shell] 粘贴归一化过滤器已挂到渲染 widget，只对该 widget 的按键生效
+[2026-12-21 19:54:34] [INFO] [__main__] JFLove 桌面应用已启动（v1.12.3，Web UI）
+[2026-12-21 19:55:24] [INFO] [src.services.auth_service] 密钥交换完成，session_id=a02d4a3e-202e-486b-a19d-5211ebce609c
+[2026-12-21 19:56:03] [INFO] [src.services.auth_service] 用户登录成功: vmtest (role=user)
+[2026-12-21 19:56:04] [INFO] [src.services.auth_service] 本地 DEK 已同步到服务端（用于换设备恢复）
+[2026-12-21 19:57:23] [INFO] [src.utils.transfer_manager] 传输任务已提交 e93f767e [upload] vm-upload.bin
+[2026-12-21 19:57:23] [INFO] [src.services.file_service] 开始上传文件: vm-upload.bin，大小=1048576，分片=2（512 KB/片）
+[2026-12-21 19:57:23] [INFO] [src.services.file_service] 从第 0 片开始上传：vm-upload.bin
+[2026-12-21 19:57:26] [INFO] [src.services.file_service] 服务端合并完成：vm-upload.bin
+[2026-12-21 19:58:08] [INFO] [src.services.mount_service] 创建挂载点：id=4eda7941 name=v1123
+[2026-12-21 19:58:08] [WARNING] [src.bridge.bridge] 桥响应 x2-1797854288197 失败：'mount_id'
+[2026-12-21 19:58:13] [INFO] [src.services.mount_service] 创建挂载点：id=3a05cc43 name=v1123
+[2026-12-21 19:58:13] [INFO] [src.services.mount_sync_service] 挂载点增量同步：id=3a05cc43 更新=0 删除=0 rev=0
+[2026-12-21 19:58:13] [INFO] [src.services.mount_sync_service] 自动同步已启动：id=3a05cc43
+[2026-12-21 19:58:13] [INFO] [src.utils.mount_cfapi] CfAPI 挂载就绪 mount=3a05cc43 root=C:\jf\mount-1123
+[2026-12-21 19:58:13] [INFO] [src.services.mount_sync_service] 系统挂载已启用：id=3a05cc43 backend=cfapi
+[2026-12-21 19:58:16] [INFO] [src.services.mount_sync_service] 挂载点增量同步：id=3a05cc43 更新=0 删除=0 rev=0
+[2026-12-21 19:58:20] [INFO] [src.services.mount_sync_service] 启动全量核对完成：id=3a05cc43
+[2026-12-21 19:58:24] [INFO] [src.utils.transfer_manager] 传输任务已提交 10999d94 [download] v1123-15mb.bin
+[2026-12-21 19:58:24] [INFO] [src.services.file_service] 文件下载完成: mount-1120/v1123-15mb.bin → C:\Users\jf\AppData\Roaming\JFLove\mount_cache\3a05cc43\v1123-15mb.bin（15728640 字节）
+[2026-12-21 19:59:01] [INFO] [src.services.auth_service] 已通知服务端吊销登录令牌
+[2026-12-21 19:59:01] [INFO] [src.services.mount_sync_service] 自动同步已停止：id=3a05cc43
+[2026-12-21 19:59:01] [INFO] [src.services.auth_service] 用户已退出登录
+[2026-12-21 19:59:01] [INFO] [src.services.auth_service] 密钥交换完成，session_id=d2b999df-76fa-4193-9d27-1e03ee959455
+[2026-12-21 19:59:02] [INFO] [src.services.auth_service] 用户登录成功: vmtest (role=user)
+[2026-12-21 19:59:02] [INFO] [src.services.auth_service] 服务端已有 DEK；本版本不自动接管（避免不可逆换钥），本地继续使用当前密钥
+[2026-12-21 19:59:04] [INFO] [src.services.mount_sync_service] 自动同步已启动：id=3a05cc43
+[2026-12-21 19:59:04] [INFO] [src.utils.mount_cfapi] CfAPI 挂载就绪 mount=3a05cc43 root=C:\jf\mount-1123
+[2026-12-21 19:59:07] [INFO] [src.services.mount_sync_service] 系统挂载已启用：id=3a05cc43 backend=cfapi
+[2026-12-21 19:59:07] [INFO] [src.services.mount_sync_service] 启动全量核对完成：id=3a05cc43
+[2026-12-21 19:59:15] [INFO] [src.utils.transfer_manager] 传输任务已提交 fc72cf54 [download] v1123-87mb.bin
+[2026-12-21 20:04:12] [INFO] [src.services.file_service] 文件下载完成: mount-1120/v1123-87mb.bin → C:\Users\jf\AppData\Roaming\JFLove\mount_cache\3a05cc43\v1123-87mb.bin（91226112 字节）
+[2026-12-21 20:05:15] [INFO] [src.services.mount_sync_service] 挂载点增量同步：id=3a05cc43 更新=0 删除=0 rev=0
+[2026-12-21 20:05:23] [INFO] [src.services.mount_sync_service] 挂载点全量对账：id=3a05cc43 文件=7 清掉=0 rev=0
+[2026-12-21 20:05:27] [INFO] [src.utils.transfer_manager] 传输任务已提交 2bbf21de [download] v1123-87mb2.bin
+[2026-12-21 20:10:24] [INFO] [src.services.file_service] 文件下载完成: mount-1120/v1123-87mb2.bin → C:\Users\jf\AppData\Roaming\JFLove\mount_cache\3a05cc43\v1123-87mb2.bin（91226112 字节）
+[2026-12-21 20:50:03] [INFO] [src.services.auth_service] 令牌刷新成功
+[2026-12-21 20:50:03] [INFO] [src.utils.token_manager] 令牌主动续约成功
+[2026-12-21 21:41:08] [INFO] [src.services.auth_service] 令牌刷新成功
+[2026-12-21 21:41:08] [INFO] [src.utils.token_manager] 令牌主动续约成功
+[2026-12-21 22:32:13] [INFO] [src.services.auth_service] 令牌刷新成功
+[2026-12-21 22:32:13] [INFO] [src.utils.token_manager] 令牌主动续约成功
+[2026-12-21 23:23:19] [INFO] [src.services.auth_service] 令牌刷新成功
+[2026-12-21 23:23:19] [INFO] [src.utils.token_manager] 令牌主动续约成功
+[2026-12-21 23:59:00] [INFO] [src.utils.transfer_manager] 传输任务已提交 bd978ae6 [upload] v1123-15mb.bin
+[2026-12-21 23:59:00] [INFO] [src.services.mount_sync_service] 本地变更已排队上传：v1123-15mb.bin
+[2026-12-21 23:59:00] [INFO] [src.utils.transfer_manager] 传输任务已提交 1a77668a [upload] v1123-87mb.bin
+[2026-12-21 23:59:00] [INFO] [src.services.mount_sync_service] 本地变更已排队上传：v1123-87mb.bin
+[2026-12-21 23:59:00] [INFO] [src.utils.transfer_manager] 传输任务已提交 a983f50d [upload] v1123-87mb2.bin
+[2026-12-21 23:59:00] [INFO] [src.services.mount_sync_service] 本地变更已排队上传：v1123-87mb2.bin
+[2026-12-21 23:59:00] [INFO] [src.services.file_service] 开始上传文件: v1123-15mb.bin，大小=15728640，分片=30（512 KB/片）
+[2026-12-21 23:59:00] [INFO] [src.services.file_service] 从第 0 片开始上传：v1123-15mb.bin
+[2026-12-21 23:59:00] [INFO] [src.services.file_service] 开始上传文件: v1123-87mb.bin，大小=91226112，分片=174（512 KB/片）
+[2026-12-21 23:59:00] [INFO] [src.services.file_service] 从第 0 片开始上传：v1123-87mb.bin
+[2026-12-21 23:59:01] [INFO] [src.services.file_service] 开始上传文件: v1123-87mb2.bin，大小=91226112，分片=174（512 KB/片）
+[2026-12-21 23:59:01] [INFO] [src.services.file_service] 从第 0 片开始上传：v1123-87mb2.bin
+[2026-12-21 23:59:02] [INFO] [src.utils.input_method] 输入法配置：win32 平台使用系统原生 IME（无需 Qt 环境变量）
+[2026-12-21 23:59:02] [INFO] [src.utils.input_method] 输入法配置：win32 平台使用系统原生 IME（无需 Qt 环境变量）
+[2026-12-21 23:59:04] [INFO] [src.utils.single_instance] 单实例：检测到已有实例在运行，本进程按第二实例处理
+[2026-12-21 23:59:04] [INFO] [src.utils.single_instance] 单实例：收到另一实例转交的 0 个路径（文件名=（无））
+[2026-12-21 23:59:04] [INFO] [src.ui.web_shell] 外部路径：已推送 editor.openPaths（0 条，来源=single_instance）
+[2026-12-21 23:59:06] [INFO] [src.utils.single_instance] 单实例：已把 0 个路径转交给首实例（第 1 次尝试，文件名=（无））
+[2026-12-21 23:59:06] [INFO] [__main__] 已转交 0 个待打开文件给运行中的实例，本进程退出
+[2026-12-21 23:59:06] [INFO] [src.utils.single_instance] 单实例：检测到已有实例在运行，本进程按第二实例处理
+[2026-12-21 23:59:06] [INFO] [src.utils.single_instance] 单实例：收到另一实例转交的 0 个路径（文件名=（无））
+[2026-12-21 23:59:06] [INFO] [src.ui.web_shell] 外部路径：已推送 editor.openPaths（0 条，来源=single_instance）
+[2026-12-21 23:59:06] [INFO] [src.services.file_service] 服务端合并完成：v1123-15mb.bin
+[2026-12-21 23:59:06] [INFO] [src.utils.single_instance] 单实例：已把 0 个路径转交给首实例（第 1 次尝试，文件名=（无））
+[2026-12-21 23:59:07] [INFO] [__main__] 已转交 0 个待打开文件给运行中的实例，本进程退出
+[2026-12-21 23:59:20] [INFO] [src.services.file_service] 服务端合并完成：v1123-87mb.bin
+[2026-12-21 23:59:21] [INFO] [src.services.file_service] 服务端合并完成：v1123-87mb2.bin
+[2026-12-22 00:14:25] [INFO] [src.services.auth_service] 令牌刷新成功
+[2026-12-22 00:14:25] [INFO] [src.utils.token_manager] 令牌主动续约成功
+[2026-12-22 01:05:31] [INFO] [src.services.auth_service] 令牌刷新成功
+[2026-12-22 01:05:31] [INFO] [src.utils.token_manager] 令牌主动续约成功
+[2026-12-22 01:56:35] [INFO] [src.services.auth_service] 令牌刷新成功
+[2026-12-22 01:56:35] [INFO] [src.utils.token_manager] 令牌主动续约成功
+[2026-12-22 02:47:41] [INFO] [src.services.auth_service] 令牌刷新成功
+[2026-12-22 02:47:41] [INFO] [src.utils.token_manager] 令牌主动续约成功
+[2026-12-22 03:38:46] [INFO] [src.services.auth_service] 令牌刷新成功
+[2026-12-22 03:38:46] [INFO] [src.utils.token_manager] 令牌主动续约成功
+[2026-12-22 04:29:51] [INFO] [src.services.auth_service] 令牌刷新成功
+[2026-12-22 04:29:51] [INFO] [src.utils.token_manager] 令牌主动续约成功
+[2026-12-22 05:20:57] [INFO] [src.services.auth_service] 令牌刷新成功
+[2026-12-22 05:20:57] [INFO] [src.utils.token_manager] 令牌主动续约成功
+[2026-12-22 06:12:03] [INFO] [src.services.auth_service] 令牌刷新成功
+[2026-12-22 06:12:03] [INFO] [src.utils.token_manager] 令牌主动续约成功
+[2026-12-22 07:03:08] [INFO] [src.services.auth_service] 令牌刷新成功
+[2026-12-22 07:03:08] [INFO] [src.utils.token_manager] 令牌主动续约成功
+[2026-12-22 07:54:14] [INFO] [src.services.auth_service] 令牌刷新成功
+[2026-12-22 07:54:14] [INFO] [src.utils.token_manager] 令牌主动续约成功
+[2026-12-22 08:45:19] [INFO] [src.services.auth_service] 令牌刷新成功
+[2026-12-22 08:45:19] [INFO] [src.utils.token_manager] 令牌主动续约成功
+[2026-12-22 08:48:29] [WARNING] [src.bridge.bridge] 桥响应 x2-1797900509785 失败：挂载点不存在：3a05cc43

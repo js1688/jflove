@@ -1,0 +1,33 @@
+
+[win-e2e] === 0/6 服务端与测试夹具 ===
+fixture ok: user=vmtest disk=clean -> /home/tanjun/jf-clean/remote
+[win-e2e] ✅ 网络模式：user/SLIRP（宿主机固定地址 10.0.2.2）
+[win-e2e] ✅ 服务端 127.0.0.1:8989，客机侧地址 http://10.0.2.2:8989
+
+[win-e2e] === 1/6 启动 Windows VM 并等 QGA ===
+[[33mlibvirt[0m] system 通道不可用（守护进程未起），已自动切到 session 模式（无需 root）
+IP        : 10.0.2.15
+[win-e2e] ✅ 客机 jflove-win10 @ 10.0.2.15
+
+[win-e2e] === 2/6 安装 Windows 安装包 v1.12.3 ===
+[win-e2e] ✅ 安装完成
+EXE 7.4MB
+[win-e2e] ✅ 程序目录 / 卸载项版本 / 开始菜单快捷方式 全部就位
+
+[win-e2e] === 3/6 启动客户端并等待界面 ===
+[win-e2e] ✅ 网络为 user/SLIRP：已建 hostfwd 127.0.0.1:9223 → 客机 9223（客机 portproxy → 9222）
+[win-e2e] ✅ CDP 就绪：AppleWebKit/537.36 (KHTML, like Gecko
+[win-e2e] ✅ 登录页渲染（证据：/tmp/jf-win-1123/e2e/01-login.png）
+
+[win-e2e] === 4/6 连接服务端 + 登录 ===
+[win-e2e] ✅ key-exchange 200 + login 200，已进入文件管理
+
+[win-e2e] === 5/6 界面上传文件并校验完整性 ===
+typed 19 chars
+[win-e2e] ✅ 上传成功且 SHA256 一致（8A3F4A36A896497D…），证据：/tmp/jf-win-1123/e2e/03-uploaded.png
+
+[win-e2e] === 6/6 汇总 ===
+[win-e2e] ✅ 全部通过，摘要：/tmp/jf-win-1123/e2e/SUMMARY.md
+
+[win-e2e] ⚠ --keep：VM 保持运行，仍在占用内存/CPU。
+[win-e2e]   用完务必释放：scripts/verify/vm-win.sh down

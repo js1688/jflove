@@ -1,0 +1,4 @@
+a3fd7cbd73d5c38e0b9b8b8dab472657e3300cb894cfbb9cd7a1fb8b3e87614e  /tmp/jf-verify-1123/app-release.apk
+c493e6187a6c8327f9bb4e3e5ae3923bd4d32bf38b3e6da0d538ac918fa4c13c  /tmp/jf-verify-1123/JFLove-1.12.3-win64-portable.zip
+7bafe847ea984f73853441d906b7fc3572b81997deab427f031454e191bd7bea  /tmp/jf-verify-1123/JFLove-1.12.3-win64-setup.exe
+a233529ac0ba846ef90990e05ebb41b249c0a7f12ccbf6fa43dfc447aa6dab25  /tmp/jf-verify-1123/jflove-desktop-1.12.3-1.fc43.x86_64.rpm
