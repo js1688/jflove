@@ -30,6 +30,9 @@
 | `用户名` | 表单 labelText | `login_page.dart:176` |
 | `密码` | 表单 labelText | `login_page.dart:187` |
 | `登录` | 主按钮（渐变 PrimaryGradientButton label） | `login_page.dart:256` |
+| `引导口令（首次初始化管理员时填写）` | 首次初始化管理员的一次性引导口令输入框 labelText | `login_page.dart:210` |
+| `服务端启动日志 / 服务端数据目录 init-admin-token.txt` | 引导口令输入框 hintText | `login_page.dart:211` |
+| `首次初始化管理员需填写服务端引导口令` | 首次初始化管理员未填引导口令时的错误提示 | `login_page.dart:486` |
 | `请输入服务器地址` | 错误提示（页内红字） | `login_page.dart:280` |
 | `请输入用户名和密码` | 错误提示（页内红字） | `login_page.dart:284` |
 

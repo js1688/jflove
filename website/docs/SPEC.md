@@ -13,7 +13,7 @@
 | 路由 | 页面 | 定位 |
 | --- | --- | --- |
 | `/` | 首页 | **产品展示为主**（70% 篇幅讲产品） |
-| `/features` | 功能详情 | 11 项能力逐条 |
+| `/features` | 功能详情 | 全部能力逐条（来自 README，当前 14 条） |
 | `/docs` | 文档中心 | 轻量入口页 |
 | `/api` | API 文档 | 五步调用流程 + 接口清单 |
 | `/api-announcements` | API 公告 | 接口层变更 |
@@ -105,20 +105,20 @@ PageHead
 - [ ] 一句价值主张（说清「是什么 + 给谁用」）
 - [ ] 4 个真实统计（能力数 / API 数 / 端数 / 许可），全部来自 manifest
 - [ ] 至少 4 个产品场景，每个配界面示意
-- [ ] 三端支持矩阵（11 项 × 3 端）
+- [ ] 三端支持矩阵（全部能力 × 3 端）
 - [ ] 4 张资料入口卡
 
 ### 4.2 功能页必须有
 
 - [ ] 三端支持矩阵 + 合计行
-- [ ] 11 项逐条（编号 NN/11 + 名称 + 三端徽章 + 摘要）
+- [ ] 逐条列出全部能力（编号 NN/总数 + 名称 + 三端徽章 + 摘要）
 - [ ] 数据源脚注（指向 README「功能特性」）
 
 ### 4.3 API 页必须有
 
 - [ ] OpenAPI 版本 + 操作数 + 分组数横幅
 - [ ] **五步调用流程**（密钥交换 → 派生 → 信封 → 登录 → token）
-- [ ] 三处易踩细节（错误也加密 / GET 可 query / 文件分帧）
+- [ ] 三处易踩细节（错误也加密 / 读接口 POST + 兼容头 / 文件分帧与下载 meta 帧）
 - [ ] 明文白名单 3 条
 - [ ] 按分组展开的接口清单（可折叠，含 description 原文）
 - [ ] **"本页不提供什么"**（不提供在线调试 / SDK / 机器可校验结构）
@@ -128,6 +128,7 @@ PageHead
 - [ ] 4 类客户端产物（名称 + 体积 + 一句话用途）
 - [ ] 2 个镜像（server / web）+ 端口说明
 - [ ] "选哪个端"决策表
+- [ ] 首次创建管理员的「引导口令」提示（服务端启动日志 / `init-admin-token.txt`）
 
 ### 4.5 安装页必须有
 
@@ -216,7 +217,7 @@ PageHead
 **外加必跑的独立校验**：
 
 ```bash
-python scripts/check_ui_facts.py          # 1179 条文案溯源
+python scripts/check_ui_facts.py          # 全部文案溯源
 python website/scripts/gen_api_docs.py --check
 python website/scripts/extract_sources.py --check
 python scripts/check_skills.py

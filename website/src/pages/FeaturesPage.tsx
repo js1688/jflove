@@ -2,7 +2,7 @@ import { features, platforms, supports, supportCount } from '../content';
 import { PageHead, SectionTitle } from '../components/ui';
 
 /**
- * 功能详情页：11 项能力逐条展开（design-spec §5）。
+ * 功能详情页：全部功能能力逐条展开（design-spec §5）。
  *
  * 每项：编号 + 名称 + 三端徽章 + 说明 + 支持度。
  * 数据全部来自 `content/features.json`（README「功能特性」的镜像），禁止硬编码。

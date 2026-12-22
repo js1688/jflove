@@ -23,10 +23,11 @@ export function SecurityPage() {
           <div className="grid gap-4 lg:grid-cols-2">
             <KVTable
               rows={[
-                ['密钥交换', 'X25519 ECDH 临时密钥（每次会话重新生成）'],
+                ['密钥交换', 'X25519 ECDH 临时密钥（每次会话重新生成）；刷新需旧会话密钥 HMAC proof'],
                 ['密钥派生', 'HKDF-SHA256，盐 b"jflove-v1"，length=32，info 为空'],
                 ['对称加密', 'ChaCha20-Poly1305，12 字节随机 nonce（绝不复用）'],
-                ['文件流', '每 64KB 明文一帧，帧内嵌独立 nonce 与认证标签'],
+                ['防重放', '明文 _ts（毫秒，±120s）+ _nonce（16B Base64）；同会话重复/过期 400'],
+                ['文件流', '每 64KB 明文一帧，帧内嵌独立 nonce 与认证标签；下载可带 meta_frame 首帧'],
                 ['令牌', 'JWT(ES256)，只走加密 body 的 token 字段'],
               ]}
             />
@@ -84,7 +85,7 @@ L = 12 + N + 16 = 28 + N`}
           </div>
 
           <div className="mt-12">
-            <SectionTitle title="鉴权与权限" sub="三条硬规则" />
+            <SectionTitle title="鉴权与权限" sub="四条硬规则" />
             <div className="space-y-3">
               <Rule
                 n="01"
@@ -99,7 +100,12 @@ L = 12 + N + 16 = 28 + N`}
               <Rule
                 n="03"
                 title="响应头不带敏感元数据"
-                body="不返回 Content-Disposition: filename=... 这类字段。客户端从已加密的请求里自己决定保存名。"
+                body="不返回 Content-Disposition: filename=... 这类字段；下载的精确大小/版本放在加密 meta 帧（meta_frame=true），响应头不再给 X-Stream-Total / X-File-Version。客户端从已加密的请求里自己决定保存名。"
+              />
+              <Rule
+                n="04"
+                title="受保护接口 fail-closed 与文档收敛"
+                body="空 body 的受保护请求返回 400（不再当 {}）；重复密文信封或 _ts 过期 400；/docs、/redoc、/openapi.json 默认 404（JFLOVE_DOCS_ENABLED=1 才开）；首次 init-admin 需一次性引导口令（启动日志或 init-admin-token.txt，成功即失效）。客户端除三条明文白名单外，收到非信封成功响应须报错，不展示中间人数据。"
               />
             </div>
           </div>
@@ -124,6 +130,10 @@ L = 12 + N + 16 = 28 + N`}
                   '不把数据交给第三方云',
                   '服务端跑在你自己的机器上，磁盘映射你自己的目录。',
                 ],
+                [
+                  '不假装本地静态加密能挡住一切',
+                  '服务端 SSH 凭据与上传分片以密文落盘（sealed: / JFLV1:，目录 0700）；桌面端 DEK 优先操作系统密钥库，keyring 不可用才退到 0600 的本地密钥文件；Web 端 DEK 与密文同在一个浏览器 profile，整份 profile 被拷贝可离线解，已在安全状态页如实标注。',
+                ],
               ]}
             />
           </div>
@@ -146,7 +156,7 @@ L = 12 + N + 16 = 28 + N`}
                 其它接口的请求与响应体都应该是 <code className="rounded bg-canvas-soft px-1">{'{ nonce, ciphertext }'}</code>。
               </li>
               <li>
-                当前协议版本：<b>X-Encrypted-Stream: v1</b>（随版本 <span className="tnum">v{meta.version}</span> 未变）。
+                当前协议版本：<b>X-Encrypted-Stream: v1</b>（/api/v1/files/download、preview）/ <b>v2</b>（/api/v1/files/stream 带首帧 meta）；随版本 <span className="tnum">v{meta.version}</span>。
               </li>
             </ol>
           </div>

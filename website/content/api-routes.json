@@ -1,6 +1,6 @@
 {
   "source": "jflove-server/src/controllers/*.py",
-  "count": 89,
+  "count": 92,
   "controllers": [
     {
       "file": "jflove-server/src/controllers/auth_controller.py",
@@ -304,6 +304,31 @@
           "method": "DELETE",
           "path": "/api/v1/permissions/users/{user_id}/disks/{disk_id}",
           "summary": "删除用户磁盘权限"
+        }
+      ]
+    },
+    {
+      "file": "jflove-server/src/controllers/remote_terminal_controller.py",
+      "prefix": "/api/v1/remote",
+      "tags": [
+        "远程终端"
+      ],
+      "count": 3,
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/api/v1/remote/devices/report",
+          "summary": "上报设备在线（设备发现）"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/remote/devices/list",
+          "summary": "列出同账号在线设备"
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/remote/devices/offline",
+          "summary": "标记设备离线"
         }
       ]
     },

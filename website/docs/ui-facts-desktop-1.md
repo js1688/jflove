@@ -49,16 +49,19 @@
 | 删除历史按钮 aria-label | `删除历史地址 XXX` | `ServerUrlInput.tsx:159` |
 | 连接按钮 | `连接服务端` | `LoginPage.tsx:179` |
 | 连接按钮（加载中） | `连接中…` | `LoginPage.tsx:179` |
-| 管理员初始化警告 | `系统尚未配置管理员，请创建管理员账号。` | `LoginPage.tsx:196` |
+| 管理员初始化警告 | `系统尚未配置管理员，请创建管理员账号。` | `LoginPage.tsx:262` |
+| 表单标签 | `引导口令` | `LoginPage.tsx:292` |
+| 引导口令输入框 placeholder | `服务端启动日志 / 服务端数据目录的 init-admin-token.txt` | `LoginPage.tsx:297` |
+| 引导口令校验提示 | `请输入服务端启动日志 / 服务端数据目录 init-admin-token.txt 中的引导口令` | `LoginPage.tsx:114` |
 | 表单标签 | `用户名` | `LoginPage.tsx:199` / `LoginPage.tsx:247` |
 | 表单标签 | `密码` | `LoginPage.tsx:208` / `LoginPage.tsx:257` |
 | 表单标签 | `确认密码` | `LoginPage.tsx:217` |
 | 返回按钮 | `返回` | `LoginPage.tsx:227` |
-| 创建按钮 | `创建管理员并登录` | `LoginPage.tsx:237` |
-| 创建按钮（加载中） | `创建中…` | `LoginPage.tsx:237` |
+| 创建按钮 | `创建管理员并登录` | `LoginPage.tsx:313` |
+| 创建按钮（加载中） | `创建中…` | `LoginPage.tsx:313` |
 | 登录按钮 | `登录` | `LoginPage.tsx:286` |
 | 登录按钮（加载中） | `登录中…` | `LoginPage.tsx:286` |
-| 版本号页脚 | `vXXX`（`v{APP_VERSION}`） | `LoginPage.tsx:293` |
+| 版本号页脚 | `vXXX`（`v{APP_VERSION}`） | `LoginPage.tsx:486` |
 
 错误/提示文案：
 
@@ -245,109 +248,100 @@ Markdown 工具栏按钮（title / aria-label）：
 | 保存成功 Toast | `笔记已保存` | `NoteEditPage.tsx:242` |
 | 保存失败 Toast | `保存失败` | `NoteEditPage.tsx:244` |
 
-## 8. 云盘挂载页（pages/SyncPage.tsx）
+## 8. 云盘挂载页（pages/SyncPage.tsx，v1.12.0 重设计）
 
 | 控件 | 精确文案 | evidence |
 | --- | --- | --- |
-| 页面标题 | `云盘挂载` | `SyncPage.tsx:328` |
-| 页面副标题 | `本地与远端自动保持一致：改动自动上传，读取时自动下载；本地删除不会影响远端` | `SyncPage.tsx:329` |
-| 新建按钮 | `新建挂载点` | `SyncPage.tsx:332` |
-| 加载提示 | `加载挂载点…` | `SyncPage.tsx:337` |
-| 空态标题 | `还没有挂载点` | `SyncPage.tsx:351` |
-| 空态描述 | `新建一个挂载点，把远端目录映射到本地缓存目录；开关默认关闭，可随时停用` | `SyncPage.tsx:352` |
+| 页面标题 | `云盘挂载` | `SyncPage.tsx:396` |
+| 页面副标题 | `本地与远端自动保持一致：改动自动上传，读取时自动下载；本地删除不会影响远端` | `SyncPage.tsx:398` |
+| 新建按钮 | `新建挂载点` | `SyncPage.tsx:401` |
+| 加载提示 | `加载挂载点…` | `SyncPage.tsx:406` |
+| 空态标题 | `还没有挂载点` | `SyncPage.tsx:420` |
+| 空态描述 | `新建一个挂载点，把远端目录映射到本地缓存目录；开关默认关闭，可随时停用` | `SyncPage.tsx:421` |
 
 挂载点卡片文案：
 
 | 控件 | 精确文案 | evidence |
 | --- | --- | --- |
-| 启用状态徽章 | `已启用` / `已停用` | `SyncPage.tsx:380` |
-| 远端行 | `远端：磁盘 XXX`（有子目录时 `远端：磁盘 XXX / 子目录`，根为 `远端：磁盘 XXX / 根目录`） | `SyncPage.tsx:385-386` |
-| 本地行 | `本地：XXX` | `SyncPage.tsx:389` |
-| 统计行 | `共 XXX 项 · 已同步 XXX`（按需追加 ` · 待同步 XXX` / ` · 失败 XXX` / ` · 在线 XXX`） | `SyncPage.tsx:392-400` |
+| 启用状态徽章 | `已启用` / `已停用` | `SyncPage.tsx:444` |
+| 远端行 | `远端：磁盘 XXX`（有子目录时 `远端：磁盘 XXX / 子目录`，根为 `远端：磁盘 XXX / 根目录`） | `SyncPage.tsx:449-450` |
+| 本地行 | `本地：XXX` | `SyncPage.tsx:453` |
+| 统计行 | `共 XXX 项 · 已同步 XXX`（按需追加 ` · 失败 XXX` / ` · 在线 XXX`） | `SyncPage.tsx:456-458` |
 
-右侧详情区：
-
-| 控件 | 精确文案 | evidence |
-| --- | --- | --- |
-| 未选择提示 | `请选择左侧的挂载点` | `SyncPage.tsx:411` |
-| 启用状态文字 | `已启用` / `已停用` | `SyncPage.tsx:419` |
-| 启用开关 label | `启用挂载点` | `SyncPage.tsx:425` |
-| 刷新按钮 | `刷新` | `SyncPage.tsx:433` |
-| 编辑按钮 label | `编辑挂载点` | `SyncPage.tsx:437` |
-| 删除按钮 label | `删除挂载点` | `SyncPage.tsx:443` |
-| 停用提示 | `挂载点默认关闭。打开上方开关后会拉取远端清单。` | `SyncPage.tsx:452` |
-| 文件列表加载提示 | `读取文件列表…` | `SyncPage.tsx:457` |
-| 文件空态标题 | `还没有文件` | `SyncPage.tsx:463` |
-| 文件空态描述 | `往本地目录添加文件会自动上传；远端新增也会自动出现` | `SyncPage.tsx:464` |
-
-文件状态徽章与统计（渲染条件：数量 > 0 才显示）：
+右侧文件浏览区：
 
 | 控件 | 精确文案 | evidence |
 | --- | --- | --- |
-| 状态徽章 | `已同步` / `待上传` / `校验中` / `上传中` / `服务端处理中` / `下载中` / `失败` / `在线` | `SyncPage.tsx:64-73`（FILE_STATE_LABEL） |
-| 传输中徽章带进度 | `上传中 XXX%` / `下载中 XXX%` | `SyncPage.tsx:568` |
-| 统计行 | `共 XXX 项` | `SyncPage.tsx:471` |
-| 统计行 | `已同步 XXX` | `SyncPage.tsx:472` |
-| 统计行 | `待上传 XXX` | `SyncPage.tsx:474` |
-| 统计行 | `校验中 XXX` | `SyncPage.tsx:477` |
-| 统计行 | `上传中 XXX` | `SyncPage.tsx:480` |
-| 统计行 | `处理中 XXX` | `SyncPage.tsx:483` |
-| 统计行 | `下载中 XXX` | `SyncPage.tsx:486` |
-| 统计行 | `失败 XXX` | `SyncPage.tsx:489` |
-| 统计行 | `在线 XXX` | `SyncPage.tsx:491` |
-| 渲染上限提示 | `（仅显示前 XXX 项）` | `SyncPage.tsx:493` |
-| 目录行大小列 | `目录` | `SyncPage.tsx:558` |
+| 未选择提示 | `请选择左侧的挂载点` | `SyncPage.tsx:468` |
+| 启用状态文字 | `已启用` / `已停用` | `SyncPage.tsx:476` |
+| 启用开关 label | `启用挂载点` | `SyncPage.tsx:482` |
+| 刷新按钮 | `刷新` | `SyncPage.tsx:490` |
+| 编辑按钮 label | `编辑挂载点` | `SyncPage.tsx:494` |
+| 删除按钮 label | `删除挂载点` | `SyncPage.tsx:500` |
+| 停用提示 | `挂载点默认关闭。打开上方开关后会拉取远端清单。` | `SyncPage.tsx:509` |
+| 传输汇总行 | `传输中 XXX 项` / `失败 XXX 项` | `SyncPage.tsx:520-522` |
+| 汇总行按钮 | `查看传输任务` | `SyncPage.tsx:529` |
+| 目录返回按钮 | `上一级`（带 `←`） | `SyncPage.tsx:542` |
+| 搜索框 placeholder | `搜索文件…` | `SyncPage.tsx:549` |
+| 文件列表加载提示 | `读取文件列表…` | `SyncPage.tsx:572` |
+| 文件空态标题 | `还没有文件` | `SyncPage.tsx:577` |
+| 文件空态描述 | `往本地目录添加文件会自动上传；远端新增也会自动出现` | `SyncPage.tsx:578` |
+| 失败文件按钮 | `重试下载` | `SyncPage.tsx:631` |
+| 分页统计 | `共 XXX 项 · 第 XXX / XXX 页` | `SyncPage.tsx:652` |
+| 分页按钮 | `上一页` / `下一页` | `SyncPage.tsx:662`、`SyncPage.tsx:670` |
+| 目录行大小列 | `目录` | `SyncPage.tsx:609` |
 
-「正在同步」区块：
+状态筛选选项：
 
 | 控件 | 精确文案 | evidence |
 | --- | --- | --- |
-| 区块标题 | `正在同步 XXX 项` | `SyncPage.tsx:501` |
-| 状态动作文案 | `正在校验` / `正在上传` / `服务端合并校验中` / `正在下载` / `等待上传` / `上传失败` | `SyncPage.tsx:95-103`（stateAction） |
-| 剩余提示 | `还有 XXX 项…` | `SyncPage.tsx:534` |
-| 区块说明 | `上传期间文件以分片暂存在服务端临时目录；传完还要服务端合并校验，全部通过后才会出现在远端目录。「校验中 100%」= 哈希算完、即将开始传；「服务端处理中 100%」= 分片已传完、正在合并，稍等即可。` | `SyncPage.tsx:538-541`（源码含换行排版，成句如上） |
+| 状态筛选 | `全部` / `已同步` / `在线` / `下载中` / `上传中` / `失败` | `SyncPage.tsx:81-86`（STATE_FILTERS） |
+| 状态徽章 | `已同步` / `待上传` / `校验中` / `上传中` / `服务端处理中` / `下载中` / `失败` / `在线` | `SyncPage.tsx:68-76`（FILE_STATE_LABEL） |
+| 传输中徽章带进度 | `上传中 XXX%` / `下载中 XXX%` | `SyncPage.tsx:619` |
+| 状态动作文案 | `正在校验` / `正在上传` / `服务端合并校验中` / `正在下载` / `等待上传` / `失败` | `SyncPage.tsx:99-107`（stateAction） |
 
 新建/编辑弹窗：
 
 | 控件 | 精确文案 | evidence |
 | --- | --- | --- |
-| 弹窗标题（新建） | `新建挂载点` | `SyncPage.tsx:588` |
-| 弹窗标题（编辑） | `编辑挂载点` | `SyncPage.tsx:588` |
-| 取消按钮 | `取消` | `SyncPage.tsx:595` |
-| 保存按钮 | `保存` | `SyncPage.tsx:598` |
-| 表单标签 | `名称` | `SyncPage.tsx:605` |
-| 名称 placeholder | `例如：照片库` | `SyncPage.tsx:608` |
-| 表单标签 | `远端磁盘` | `SyncPage.tsx:615` |
-| 磁盘选择占位 | `请选择磁盘` | `SyncPage.tsx:623` |
-| 表单标签 | `远端子目录` | `SyncPage.tsx:657` |
-| 子目录 placeholder | `磁盘内子目录，留空表示根目录` | `SyncPage.tsx:661` |
-| 子目录选择按钮 | `选择…` | `SyncPage.tsx:671` |
-| 表单标签 | `本地缓存目录` | `SyncPage.tsx:677` |
-| 本地目录 placeholder | `选择或粘贴本地目录绝对路径` | `SyncPage.tsx:681` |
-| 本地目录浏览按钮 | `浏览…` | `SyncPage.tsx:686` |
-| 弹窗说明 | `新建后开关默认关闭；打开后本地目录与远端自动保持一致。本地删除只删本地缓存，不会删除远端文件。` | `SyncPage.tsx:692-693`（源码两行，成句如上） |
-| 删除确认弹窗标题 | `确认删除` | `SyncPage.tsx:714` |
-| 删除确认弹窗正文 | `确定要删除挂载点「XXX」吗？远端文件与本地已下载的文件都不会被删除。` | `SyncPage.tsx:715` |
-| 删除确认按钮 | `删除` | `SyncPage.tsx:716` |
-| 本地目录选择对话框标题 | `选择本地缓存目录` | `SyncPage.tsx:308` |
+| 弹窗标题（新建） | `新建挂载点` | `SyncPage.tsx:687` |
+| 弹窗标题（编辑） | `编辑挂载点` | `SyncPage.tsx:687` |
+| 取消按钮 | `取消` | `SyncPage.tsx:694` |
+| 保存按钮 | `保存` | `SyncPage.tsx:697` |
+| 表单标签 | `名称` | `SyncPage.tsx:704` |
+| 名称 placeholder | `例如：照片库` | `SyncPage.tsx:707` |
+| 表单标签 | `远端磁盘` | `SyncPage.tsx:714` |
+| 磁盘选择占位 | `请选择磁盘` | `SyncPage.tsx:722` |
+| 表单标签 | `远端子目录` | `SyncPage.tsx:756` |
+| 子目录 placeholder | `磁盘内子目录，留空表示根目录` | `SyncPage.tsx:760` |
+| 子目录选择按钮 | `选择…` | `SyncPage.tsx:770` |
+| 表单标签 | `本地缓存目录` | `SyncPage.tsx:776` |
+| 本地目录 placeholder | `选择或粘贴本地目录绝对路径` | `SyncPage.tsx:780` |
+| 本地目录浏览按钮 | `浏览…` | `SyncPage.tsx:785` |
+| 弹窗说明 | `新建后开关默认关闭；打开后本地目录与远端自动保持一致。本地删除只删本地缓存，不会删除远端文件。` | `SyncPage.tsx:791-792` |
+| 删除确认弹窗标题 | `确认删除` | `SyncPage.tsx:813` |
+| 删除确认弹窗正文 | `确定要删除挂载点「XXX」吗？远端文件与本地已下载的文件都不会被删除。` | `SyncPage.tsx:814` |
+| 本地目录选择对话框标题 | `选择本地缓存目录` | `SyncPage.tsx:339` |
 
 错误/提示文案（Toast）：
 
 | 控件 | 精确文案 | evidence |
 | --- | --- | --- |
-| 读取挂载点失败 | `读取挂载点失败` | `SyncPage.tsx:145` |
-| 读取文件列表失败 Toast | `读取文件列表失败`（兜底 `未知错误`） | `SyncPage.tsx:160` |
-| 更新成功 Toast | `挂载点已更新` | `SyncPage.tsx:256` |
-| 创建成功 Toast | `挂载点已创建`（副文案 `开关默认关闭，请手动打开`） | `SyncPage.tsx:259` |
-| 保存失败 Toast | `保存失败` | `SyncPage.tsx:264` |
-| 启用成功 Toast | `挂载点已启用` | `SyncPage.tsx:277` |
-| 停用成功 Toast | `挂载点已停用` | `SyncPage.tsx:277` |
-| 启用失败 Toast | `启用失败` | `SyncPage.tsx:279` |
-| 停用失败 Toast | `停用失败` | `SyncPage.tsx:279` |
-| 同步失败 Toast | `同步失败` | `SyncPage.tsx:290` |
-| 删除成功 Toast | `挂载点已删除`（副文案 `本地已下载的文件不会被删除`） | `SyncPage.tsx:300` |
-| 删除失败 Toast | `删除失败` | `SyncPage.tsx:302` |
-| 选择目录失败 Toast | `选择目录失败` | `SyncPage.tsx:311` |
+| 读取挂载点失败 | `读取挂载点失败` | `SyncPage.tsx:155` |
+| 读取文件列表失败 Toast | `读取文件列表失败`（兜底 `未知错误`） | `SyncPage.tsx:188` |
+| 更新成功 Toast | `挂载点已更新` | `SyncPage.tsx:287` |
+| 创建成功 Toast | `挂载点已创建`（副文案 `开关默认关闭，请手动打开`） | `SyncPage.tsx:290` |
+| 保存失败 Toast | `保存失败` | `SyncPage.tsx:295` |
+| 启用成功 Toast | `挂载点已启用` | `SyncPage.tsx:308` |
+| 停用成功 Toast | `挂载点已停用` | `SyncPage.tsx:308` |
+| 启用失败 Toast | `启用失败` | `SyncPage.tsx:310` |
+| 停用失败 Toast | `停用失败` | `SyncPage.tsx:310` |
+| 同步失败 Toast | `同步失败` | `SyncPage.tsx:321` |
+| 删除成功 Toast | `挂载点已删除`（副文案 `本地已下载的文件不会被删除`） | `SyncPage.tsx:331` |
+| 删除失败 Toast | `删除失败` | `SyncPage.tsx:333` |
+| 选择目录失败 Toast | `选择目录失败` | `SyncPage.tsx:342` |
+| 重试下载成功 Toast | `已重新提交下载` | `SyncPage.tsx:350` |
+| 重试下载失败 Toast | `重试下载失败` | `SyncPage.tsx:354` |
 
 ## 9. 传输任务页（pages/TransferTabsPage.tsx）
 

@@ -42,6 +42,9 @@ export function ApiPage() {
                   <code className="rounded bg-canvas-soft px-1">refresh: false</code>；
                   返回 <code className="rounded bg-canvas-soft px-1">session_id</code> 与{' '}
                   <code className="rounded bg-canvas-soft px-1">server_public_key</code>。
+                  刷新会话要带旧 <code className="rounded bg-canvas-soft px-1">X-Session-ID</code>、{' '}
+                  <code className="rounded bg-canvas-soft px-1">refresh: true</code> 与旧会话密钥的{' '}
+                  <code className="rounded bg-canvas-soft px-1">proof</code>（无证明 400，旧会话保留）。
                 </Step>
                 <Step n={3} title="派生会话密钥">
                   <code className="rounded bg-canvas-soft px-1">X25519(client_priv, server_pub)</code> →{' '}
@@ -50,10 +53,14 @@ export function ApiPage() {
                   </code>
                   。盐是固定字面量，info 为空。
                 </Step>
-                <Step n={4} title="之后每个请求都带信封">
+                                <Step n={4} title="之后每个请求都带信封">
                   Header 带 <code className="rounded bg-canvas-soft px-1">X-Session-ID</code>；
                   Body 是 <code className="rounded bg-canvas-soft px-1">{'{ nonce, ciphertext }'}</code>。
                   算法 ChaCha20-Poly1305，nonce 每次 12 字节随机、<b>绝不复用</b>。
+                  明文里注入 <code className="rounded bg-canvas-soft px-1">_ts</code>（毫秒，±120s）/
+                  <code className="rounded bg-canvas-soft px-1">_nonce</code>（16B Base64）防重放；
+                  受保护接口空 body 返回 400。Web 端读接口用 <b>POST + 加密 body</b>，并带兼容头{' '}
+                  <code className="rounded bg-canvas-soft px-1">X-JFLove-Read-Method: GET</code>。
                 </Step>
                 <Step n={5} title="登录拿 JWT" last>
                   信封内传 <code className="rounded bg-canvas-soft px-1">username</code> /{' '}
@@ -110,12 +117,12 @@ session_key = HKDF_SHA256(
                 body="业务异常、404/405、422 校验失败、500 兜底全部经全局处理器包成信封。出错时不要找明文 detail，要先解密。"
               />
               <Detail
-                title="GET 可以用 query 传信封"
-                body="浏览器 GET 无法带 body，中间件额外支持 nonce/ciphertext 放在查询串。非浏览器客户端建议一律用 body，避免长密文撑爆 URL。"
+                title="读请求：POST + 兼容头（旧 query 仅过渡兼容）"
+                body="Web 端读接口统一 POST + 加密 body，带兼容头 X-JFLove-Read-Method: GET，服务端按该头改回 GET 路由；旧的 GET ?nonce=&ciphertext= 查询串仍短暂兼容，不再推荐。"
               />
               <Detail
-                title="文件流是分帧的，不是整体信封"
-                body="下载/预览/流式播放按 64KB 明文分帧：[4B 大端帧长][12B nonce][密文+16B tag]，逐帧解密。"
+                title="文件流是分帧的，且带下载 meta 帧"
+                body="下载/预览/流式播放按 64KB 明文分帧：[4B 大端帧长][12B nonce][密文+16B tag]，逐帧解密。下载请求带 meta_frame=true 时首帧是加密 JSON 元数据帧（file_size / version），响应头不再返回 X-Stream-Total / X-File-Version。"
               />
             </div>
           </div>
@@ -210,7 +217,7 @@ session_key = HKDF_SHA256(
                 ],
                 [
                   '官方 Swagger',
-                  '服务端自带 /docs 与 /openapi.json（FastAPI 默认）。它们对你自己的部署可用，但同样无法直接点通加密接口。',
+                  '默认关闭：/docs、/redoc、/openapi.json 默认 404，需设置 JFLOVE_DOCS_ENABLED=1 才开启；即使开启，同样无法直接点通加密接口。',
                 ],
               ]}
             />

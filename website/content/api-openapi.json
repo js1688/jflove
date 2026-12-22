@@ -3,10 +3,10 @@
   "openapi": "3.1.0",
   "info": {
     "title": "JFLove Server",
-    "version": "1.11.4"
+    "version": "1.12.3"
   },
-  "total": 90,
-  "groupCount": 12,
+  "total": 93,
+  "groupCount": 13,
   "groups": [
     {
       "tag": "文件管理",
@@ -36,7 +36,7 @@
           "method": "GET",
           "path": "/api/v1/files/download",
           "summary": "下载文件（端到端加密流，v1.9.0 支持断点续传）",
-          "description": "校验读取权限后，把文件按 64KB 明文切片，每片独立 ChaCha20-Poly1305 加密\n后以 [4B 长度][12B nonce][密文+认证标签] 帧格式流式返回。\n\nv1.9.0：支持 `range_start` 从指定字节偏移开始（断点续传）；响应头返回\n`X-Stream-Offset` / `X-Stream-Total` / `X-File-Version`，不保存服务端下载临时文件。\n\n请求体（加密后）字段：\n- `token`：JWT 令牌\n- `disk_id`：虚拟磁盘 ID\n- `path`：文件相对路径\n- `range_start`：起始字节偏移（默认 0；越界返回 416）",
+          "description": "校验读取权限后，把文件按 64KB 明文切片，每片独立 ChaCha20-Poly1305 加密\n后以 [4B 长度][12B nonce][密文+认证标签] 帧格式流式返回。\n\nv1.9.0：支持 `range_start` 从指定字节偏移开始（断点续传）；响应头返回\n`X-Stream-Offset`，不保存服务端下载临时文件。\nv1.11.4：精确的 `file_size` / `version` 放在加密 meta 帧里（请求体带\n`meta_frame=true`），响应头不再返回 `X-Stream-Total` / `X-File-Version`。\n\n请求体（加密后）字段：\n- `token`：JWT 令牌\n- `disk_id`：虚拟磁盘 ID\n- `path`：文件相对路径\n- `range_start`：起始字节偏移（默认 0；越界返回 416）\n- `meta_frame`（可选）：true 时首帧返回加密元数据帧",
           "tag": "文件管理",
           "operationId": "download_file_api_v1_files_download_get",
           "plain": false,
@@ -590,7 +590,7 @@
           "method": "POST",
           "path": "/api/v1/auth/init-admin",
           "summary": "初始化管理员账号",
-          "description": "系统首次使用时创建管理员账号。若管理员已存在则返回 400。\n\n请求体（加密后）字段：\n- `username`：管理员用户名\n- `password`：管理员密码（受强度策略约束，至少 8 位）",
+          "description": "系统首次使用时创建管理员账号。若管理员已存在则返回 400。\n\n请求体（加密后）字段：\n- `username`：管理员用户名\n- `password`：管理员密码（受强度策略约束，至少 8 位）\n- `bootstrap_token`：一次性引导口令（服务端启动日志 / `jflove-db/init-admin-token.txt`，\n  或环境变量 `JFLOVE_INIT_ADMIN_TOKEN`）",
           "tag": "认证",
           "operationId": "init_admin_api_v1_auth_init_admin_post",
           "plain": false,
@@ -943,6 +943,42 @@
           "description": "管理员触发一次与定时任务同规则的安全清理；只清理程序自产、固定命名的临时文件。\nv1.9.1 起：自动清理总开关只约束定时任务，手动「立即清理」始终执行。\n\n请求体（加密后）字段：\n- `token`：管理员 JWT 令牌\n\n响应体（加密后）字段：\n- `removed_sessions` / `removed_dirs` / `removed_parts` / `skipped`：清理统计\n- `enabled`：本次清理是否执行（手动入口恒为 true）",
           "tag": "系统配置",
           "operationId": "run_cleanup_api_v1_config_cleanup_post",
+          "plain": false,
+          "hasRequestBody": false
+        }
+      ]
+    },
+    {
+      "tag": "远程终端",
+      "count": 3,
+      "operations": [
+        {
+          "method": "POST",
+          "path": "/api/v1/remote/devices/list",
+          "summary": "列出同账号在线设备",
+          "description": "返回当前账号在线设备（注册表 + 最近在线兜底）",
+          "tag": "远程终端",
+          "operationId": "devices_list_api_v1_remote_devices_list_post",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/remote/devices/offline",
+          "summary": "标记设备离线",
+          "description": "显式下线（登出 / 关闭允许开关 / 退出时调用）",
+          "tag": "远程终端",
+          "operationId": "devices_offline_api_v1_remote_devices_offline_post",
+          "plain": false,
+          "hasRequestBody": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/v1/remote/devices/report",
+          "summary": "上报设备在线（设备发现）",
+          "description": "登记/更新当前设备并标记在线（按账号隔离）",
+          "tag": "远程终端",
+          "operationId": "devices_report_api_v1_remote_devices_report_post",
           "plain": false,
           "hasRequestBody": false
         }

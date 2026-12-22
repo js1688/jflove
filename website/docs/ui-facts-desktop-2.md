@@ -31,8 +31,12 @@
 | --- | --- | --- |
 | 左栏标题 | 连接 | RemotePage.tsx:148 |
 | 树根节点 | 会话 | RemotePage.tsx:153 |
+| 树根节点 | 在线设备 | RemotePage.tsx:195 |
 | 树根节点 | 本地 | RemotePage.tsx:177 |
 | 树根节点 | 远程 | RemotePage.tsx:198 |
+| 空态（在线设备下） | 暂无同账号在线设备 | RemotePage.tsx:202 |
+| 设备树叶提示（回退值） | 设备 | RemotePage.tsx:215 |
+| Toast（打开失败） | 打开远程终端失败 | RemotePage.tsx:103 |
 | 空态（会话下） | 暂无打开的会话 | RemotePage.tsx:163 |
 | 空态（本地加载中） | 加载中… | RemotePage.tsx:193 |
 | 树叶提示（回退值） | 默认 shell | RemotePage.tsx:187、RemotePage.tsx:616 |
@@ -166,24 +170,38 @@
 | 按钮下说明 | 刷新后原会话密钥立即失效，需重新进行密钥交换 | SecurityPage.tsx:96 |
 | Toast | 会话密钥已刷新（副标题：后续通信使用新密钥） | SecurityPage.tsx:37 |
 | Toast | 刷新失败 | SecurityPage.tsx:39 |
+| 区块标题 | 本地存储加密 | SecurityPage.tsx:104 |
+| 说明（加密报告正常） | 全部配置文件均为密文信封且可正常解密 | LocalStorageEncryptionCard.tsx:73 |
+| 按钮 | 重新检测 | LocalStorageEncryptionCard.tsx:82 |
+| 字段名 | 加密算法 | LocalStorageEncryptionCard.tsx:95 |
+| 字段值（算法） | AES-256-GCM | LocalStorageEncryptionCard.tsx:96 |
+| 字段名 | 密钥来源 | LocalStorageEncryptionCard.tsx:97 |
+| 字段值（密钥来源 keyring） | 操作系统密钥库（keyring） | LocalStorageEncryptionCard.tsx:34 |
+| 字段值（密钥来源回退） | 本地密钥文件（storage/.local-dek，权限 0600） | LocalStorageEncryptionCard.tsx:36 |
+| 字段名 | 已加密文件 | LocalStorageEncryptionCard.tsx:99 |
+| 字段名 | 明文文件 | LocalStorageEncryptionCard.tsx:101 |
+| 字段名 | 存储路径 | LocalStorageEncryptionCard.tsx:105 |
+| 错误提示 | 检测失败：XXX | LocalStorageEncryptionCard.tsx:88 |
 
 ## 6. 设置页（pages/SettingsPage.tsx）
 
-页面标题：**设置**（SettingsPage.tsx:169）。代码内共 **8 个 Section title**，按渲染顺序：
+页面标题：**设置**（SettingsPage.tsx:169）。代码内共 **9 个 Section title**，按渲染顺序：
 
 | # | Section 标题 | 渲染条件 | evidence |
 | --- | --- | --- | --- |
-| 1 | 服务端 | 无条件 | SettingsPage.tsx:177 |
-| 2 | 笔记目录 | 无条件 | SettingsPage.tsx:221 |
-| 3 | 终端 | 无条件 | SettingsPage.tsx:246 |
-| 4 | 账号 | 无条件 | SettingsPage.tsx:286 |
-| 5 | 管理面板 | 仅 `isAdmin && !isPC`（移动端视口） | SettingsPage.tsx:312 |
-| 6 | 外观 | 无条件 | SettingsPage.tsx:331 |
-| 7 | 文本编辑器 | 无条件 | SettingsPage.tsx:352 |
-| 8 | 关于 | 无条件 | SettingsPage.tsx:383 |
+| 1 | 服务端 | 无条件 | SettingsPage.tsx:215 |
+| 2 | 笔记目录 | 无条件 | SettingsPage.tsx:259 |
+| 3 | 终端 | 无条件 | SettingsPage.tsx:284 |
+| 4 | 远程连接 | 无条件 | SettingsPage.tsx:325 |
+| 5 | 账号 | 无条件 | SettingsPage.tsx:371 |
+| 6 | 管理面板 | 仅 `isAdmin && !isPC`（移动端视口） | SettingsPage.tsx:401 |
+| 7 | 外观 | 无条件 | SettingsPage.tsx:420 |
+| 8 | 文本编辑器 | 无条件 | SettingsPage.tsx:441 |
+| 9 | 关于 | 无条件 | SettingsPage.tsx:488 |
 
-> 另有「安全状态」嵌入块仅 `!isPC` 渲染（SettingsPage.tsx:141-145）；PC 视口下安全状态走侧栏独立菜单。
-> PC 视口实际渲染 7 个 Section（不含「管理面板」）。
+> 另有「安全状态」嵌入块仅 `!isPC` 渲染（SettingsPage.tsx:179-181）；PC 视口下安全状态走侧栏独立菜单。
+> PC 视口实际渲染 8 个 Section（不含「管理面板」）。
+> 「本地存储加密」在 v1.12.0 已从设置页移到独立「安全状态」页（保留 `LocalStorageEncryptionCard.tsx`）。
 
 ### 6.1 服务端 Section
 
@@ -223,6 +241,19 @@
 | 设置项标题 | 窗口偏矮时自动缩小字号 | SettingsPage.tsx:270 |
 | 设置项说明 | 保证终端至少 24 行：全屏 TUI（dsh / vim / htop）在更矮的终端里会画丢输入行 | SettingsPage.tsx:272 |
 | 开关 label | 窗口偏矮时自动缩小字号 | SettingsPage.tsx:281 |
+
+### 6.3.1 远程连接 Section
+
+| 控件 | 精确文案 | evidence |
+| --- | --- | --- |
+| 分区标题 | 远程连接 | SettingsPage.tsx:325 |
+| 开关标题 | 允许同账号设备远程打开本机终端 | SettingsPage.tsx:328 |
+| 开关说明 | 默认开启：只要本机登录会话有效，同账号的其他设备就能在「远程连接 → 在线设备」里打开本机终端（无人值守）。 | SettingsPage.tsx:330 |
+| 开关说明（续） | 开关只保存在本机，关闭后已连接的远控会话立即断开。 | SettingsPage.tsx:331 |
+| 活跃会话标题 | 当前活跃的远控会话（XXX） | SettingsPage.tsx:344 |
+| 活跃会话断开按钮 | 断开 | SettingsPage.tsx:363 |
+| Toast（允许） | 已允许同账号设备远程打开本机终端 | SettingsPage.tsx:138 |
+| Toast（关闭） | 已关闭远程终端；已连接的会话已断开 | SettingsPage.tsx:138 |
 
 ### 6.4 账号 Section
 
@@ -265,13 +296,20 @@
 | 按钮 | 打开快捷键配置 | SettingsPage.tsx:367 |
 | 子块标题 | 文件关联 | SettingsPage.tsx:373 |
 | 子块说明 | 选择 JFLove 声明支持的扩展名（应用内偏好，不修改系统默认程序） | SettingsPage.tsx:375 |
+| 子块标题（草稿） | 草稿（明文） | SettingsPage.tsx:471 |
+| 草稿说明 | 文本编辑器草稿保存在本机 storage/scratch/ 目录且不加密（需求 §5 决策）。 | SettingsPage.tsx:473 |
+| 草稿说明（续） | 敏感内容编辑后请及时关闭标签或清空草稿；清空不可恢复，不影响已保存文件。 | SettingsPage.tsx:474 |
+| 按钮 | 清空全部草稿 | SettingsPage.tsx:481 |
+| 确认弹窗标题 | 清空全部草稿 | SettingsPage.tsx:516 |
+| 确认弹窗正文 | 将删除本机 storage/scratch/ 下的全部草稿（明文），不可恢复；已保存的文件不受影响。 | SettingsPage.tsx:517 |
+| Toast | 草稿已清空 | SettingsPage.tsx:524 |
 
 ### 6.8 关于 Section
 
 | 控件 | 精确文案 | evidence |
 | --- | --- | --- |
-| 版本行 | JFLove vXXX | SettingsPage.tsx:385 |
-| 加密方案行 | 加密方案：X25519 ECDH + ChaCha20-Poly1305 | SettingsPage.tsx:387 |
+| 版本行 | JFLove vXXX | SettingsPage.tsx:490 |
+| 加密方案行 | 加密方案：X25519 ECDH + ChaCha20-Poly1305 | SettingsPage.tsx:492 |
 
 ## 7. 用户管理（pages/admin/AdminUsersPage.tsx）
 

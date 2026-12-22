@@ -124,7 +124,7 @@
 | 管理面板入口 3 | 权限配置 | settings_page.dart:186 |
 | 管理面板入口 4 | 系统设置 | settings_page.dart:192 |
 | 分区标题 | 关于 | settings_page.dart:203 |
-| 信息行（版本；该字面量由 sync_version.py 随 version.json 同步） | v1.11.2 | settings_page.dart:215 |
+| 信息行（版本；该字面量由 sync_version.py 随 version.json 同步） | v1.12.3 | settings_page.dart:215 |
 | 关于副文 | 私有文档 & 笔记管理系统 | settings_page.dart:211 |
 | 关于小字 | X25519 ECDH + ChaCha20-Poly1305 + ES256 JWT | settings_page.dart:216 |
 | 弹窗标题 | 修改服务器地址 | settings_page.dart:239 |
@@ -149,93 +149,11 @@
 | 空态副文（无子目录） | 可直接使用当前目录作为笔记目录 | settings_page.dart:938 |
 | 弹窗按钮 | 取消 / 确定 | settings_page.dart:962,:976 |
 
-## 4. 远程连接列表（lib/pages/remote/remote_list_page.dart）
+## 4. 远程连接（v1.12.0 已从移动端移除）
 
-| 控件 | 精确文案 | evidence |
-| --- | --- | --- |
-| AppBar 标题 | 远程连接 | remote_list_page.dart:71 |
-| IconButton tooltip | 新建连接 | remote_list_page.dart:75 |
-| 分组筛选 chip（全部） | 全部 | remote_list_page.dart:97 |
-| 分组筛选 chip（各分组；带数量时为「分组名 数量」） | XXX / XXX XXX | remote_list_page.dart:166 |
-| 空态标题 | 还没有连接 | remote_list_page.dart:116 |
-| 空态副文 | 新建一条 SSH 连接，配置会存到服务端 | remote_list_page.dart:117 |
-| 连接卡标签（认证方式，三选一） | 密钥 / 密码 + OTP / 密码 | remote_list_page.dart:194-196 |
-| 连接卡标签（经跳板；XXX 为跳板连接名） | ↳ 跳板 XXX | remote_list_page.dart:271 |
-| 长按弹层菜单 1 | 编辑 | remote_list_page.dart:211 |
-| 长按弹层菜单 2 | 删除 | remote_list_page.dart:219 |
-| 删除弹窗标题 | 删除连接 | remote_list_page.dart:44 |
-| 删除弹窗正文（XXX 为连接名） | 确定删除「XXX」？ | remote_list_page.dart:45 |
-| 删除弹窗按钮 | 取消 / 删除 | remote_list_page.dart:47-48 |
-| SnackBar（打开失败） | 打开失败：XXX | remote_list_page.dart:35 |
-| SnackBar（删除失败） | 删除失败：XXX | remote_list_page.dart:59 |
+> 移动端 v1.12.0 已删除远程连接代码/页面/文案（`lib/pages/remote/` 目录不存在，`lib/services/remote_ssh_service.dart`、`lib/providers/remote_provider.dart`、`lib/config/routes.dart` 对应条目均已删除）；移动端不再提供 SSH/SFTP 远程连接。官网指引与差异表须写明「移动端没有远程连接」。
 
-## 5. 新建 / 编辑连接（lib/pages/remote/remote_edit_page.dart）
-
-> 凭据语义：编辑时输入框留空 = 不修改（注释见 :10）。
-
-| 控件 | 精确文案 | evidence |
-| --- | --- | --- |
-| AppBar 标题（新建 / 编辑两态） | 新建连接 / 编辑连接 | remote_edit_page.dart:163 |
-| AppBar 保存按钮（保存中也显示） | 保存 / 保存中… | remote_edit_page.dart:167 |
-| 表单 labelText | 名称 | remote_edit_page.dart:176 |
-| 表单 labelText | 主机 | remote_edit_page.dart:184 |
-| 表单 labelText | 端口 | remote_edit_page.dart:192 |
-| 表单 labelText | 用户名 | remote_edit_page.dart:200 |
-| 模式分段 1 | SSH 终端 | remote_edit_page.dart:205 |
-| 模式分段 2 | 仅 SFTP | remote_edit_page.dart:206 |
-| 认证分段 1 | 密码 | remote_edit_page.dart:214 |
-| 认证分段 2 | 密钥 | remote_edit_page.dart:215 |
-| 认证分段 3 | 密码+OTP | remote_edit_page.dart:216 |
-| 密码框 labelText | 密码 | remote_edit_page.dart:227 |
-| 密码框 hintText（已设置时 / 新建时） | 已设置，留空不修改 / 输入密码 | remote_edit_page.dart:228 |
-| 私钥框 labelText | 私钥内容 | remote_edit_page.dart:236 |
-| 私钥框 hintText（已设置时 / 新建时） | 已设置，留空不修改 / -----BEGIN OPENSSH PRIVATE KEY----- | remote_edit_page.dart:237 |
-| 口令框 labelText | 私钥口令（可选） | remote_edit_page.dart:245 |
-| 口令框 hintText（已设置时 / 新建时） | 已设置，留空不修改 / 未设置 | remote_edit_page.dart:246 |
-| 下拉 labelText | 跳板连接 | remote_edit_page.dart:253 |
-| 跳板下拉选项（默认） | 直连 | remote_edit_page.dart:255 |
-| 下拉 labelText | 分组 | remote_edit_page.dart:265 |
-| 分组下拉选项（默认） | 未分组 | remote_edit_page.dart:267 |
-| 表单 labelText | 连接后执行（可选） | remote_edit_page.dart:277 |
-| 表单 hintText | cd /opt/app && ls | remote_edit_page.dart:278 |
-| 校验错误 | 名称和主机不能为空 | remote_edit_page.dart:99 |
-| 校验错误 | 该认证方式需要密码 | remote_edit_page.dart:105 |
-| 校验错误 | 该认证方式需要私钥 | remote_edit_page.dart:111 |
-| 校验错误 | 连接后执行命令只能是单行 | remote_edit_page.dart:115 |
-
-> ⚠ 列表卡标签写 `密码 + OTP`（§4，含空格），本页分段按钮写 `密码+OTP`（无空格），两处不一致，官网指引须分端分位照抄。
-
-## 6. 远程终端 + SFTP（lib/pages/remote/remote_terminal_page.dart）
-
-| 控件 | 精确文案 | evidence |
-| --- | --- | --- |
-| AppBar 标题（XXX 为连接名） | XXX | remote_terminal_page.dart:258 |
-| AppBar 副标题（XXX@XXX 为 用户名@主机） | XXX@XXX | remote_terminal_page.dart:260 |
-| IconButton tooltip | 终端 | remote_terminal_page.dart:269 |
-| IconButton tooltip | 文件 | remote_terminal_page.dart:274 |
-| 首连弹窗标题 | 确认主机指纹 | remote_terminal_page.dart:59 |
-| 首连弹窗正文（XXX 为主机） | 首次连接 XXX，请核对指纹： | remote_terminal_page.dart:64 |
-| 首连弹窗按钮 | 拒绝 / 接受 | remote_terminal_page.dart:73-74 |
-| 连接失败标题 | 连接失败 | remote_terminal_page.dart:291 |
-| 连接失败重试按钮 | 重试 | remote_terminal_page.dart:295 |
-| 终端未就绪占位 | 终端尚未就绪 | remote_terminal_page.dart:313 |
-| SFTP 上传按钮 tooltip | 上传 | remote_terminal_page.dart:350 |
-| SFTP 空目录占位 | 空目录 | remote_terminal_page.dart:362 |
-| 文件行副文（目录） | 目录 | remote_terminal_page.dart:377 |
-| 文件行副文（文件大小，按量级三选一） | XXX B / XXX KB / XXX MB | remote_terminal_page.dart:462-464 |
-| 长按弹层菜单 1 | 下载 | remote_terminal_page.dart:392 |
-| 长按弹层菜单 2 | 删除 | remote_terminal_page.dart:400 |
-| 删除弹窗标题 | 删除远端文件 | remote_terminal_page.dart:212 |
-| 删除弹窗正文（XXX 为文件名） | 确定删除「XXX」？ | remote_terminal_page.dart:213 |
-| 删除弹窗按钮 | 取消 / 删除 | remote_terminal_page.dart:215-216 |
-| 终端快捷键条（7 键） | Ctrl / Tab / Esc / ← / ↑ / ↓ / → | remote_terminal_page.dart:425-431 |
-| SnackBar（读取目录失败） | 读取目录失败：XXX | remote_terminal_page.dart:137 |
-| SnackBar（上传失败） | 上传失败：XXX | remote_terminal_page.dart:175 |
-| SnackBar（下载成功；XXX 为本地完整路径） | 已下载到 XXX | remote_terminal_page.dart:196 |
-| SnackBar（下载失败） | 下载失败：XXX | remote_terminal_page.dart:201 |
-| SnackBar（删除失败） | 删除失败：XXX | remote_terminal_page.dart:232 |
-
-## 7. 离线下载设置弹层（lib/pages/offline/offline_settings_sheet.dart）
+## 4. 离线下载设置弹层（lib/pages/offline/offline_settings_sheet.dart）
 
 | 控件 | 精确文案 | evidence |
 | --- | --- | --- |
@@ -260,7 +178,7 @@
 | 错误兜底文案 | 保存默认目录失败 | offline_settings_sheet.dart:108 |
 | 错误兜底文案 | 清除默认目录失败 | offline_settings_sheet.dart:132 |
 
-## 8. 用户管理（lib/pages/admin/admin_users_page.dart，仅管理员）
+## 5. 用户管理（lib/pages/admin/admin_users_page.dart，仅管理员）
 
 | 控件 | 精确文案 | evidence |
 | --- | --- | --- |
@@ -291,7 +209,7 @@
 | SnackBar（失败） | 操作失败: XXX | admin_users_page.dart:278 |
 | SnackBar（失败） | 删除失败: XXX | admin_users_page.dart:308 |
 
-## 9. 磁盘管理（lib/pages/admin/admin_disks_page.dart，仅管理员）
+## 6. 磁盘管理（lib/pages/admin/admin_disks_page.dart，仅管理员）
 
 | 控件 | 精确文案 | evidence |
 | --- | --- | --- |
@@ -322,7 +240,7 @@
 | SnackBar（失败） | 更新失败: XXX | admin_disks_page.dart:281 |
 | SnackBar（失败） | 删除失败: XXX | admin_disks_page.dart:317 |
 
-## 10. 权限配置（lib/pages/admin/admin_permissions_page.dart，仅管理员）
+## 7. 权限配置（lib/pages/admin/admin_permissions_page.dart，仅管理员）
 
 | 控件 | 精确文案 | evidence |
 | --- | --- | --- |
@@ -344,7 +262,7 @@
 | SnackBar（保存成功且无变更） | 权限未作更改 | admin_permissions_page.dart:237 |
 | SnackBar（保存失败） | 保存失败: XXX | admin_permissions_page.dart:247 |
 
-## 11. 系统设置（lib/pages/admin/admin_system_page.dart，仅管理员）
+## 8. 系统设置（lib/pages/admin/admin_system_page.dart，仅管理员）
 
 页面卡片顺序：离线媒体修复 → 离线下载 → 存储与临时文件（:35-39）。
 
@@ -393,7 +311,7 @@
 | SnackBar（清理失败） | 清理失败: XXX | admin_system_page.dart:727 |
 | 加载失败文字 | 加载失败: XXX | admin_system_page.dart:209,:501,:800 |
 
-## 12. 通用组件固定文案（lib/widgets/）
+## 9. 通用组件固定文案（lib/widgets/）
 
 | 控件 | 精确文案 | evidence |
 | --- | --- | --- |
@@ -404,7 +322,7 @@
 | `EmptyState`（title 必填、由调用方传入） | 无用户可见文案 | widgets/empty_state.dart:15-21 |
 | `LoadingIndicator`（已弃用，`lib/` 下无引用） | 无用户可见文案 | widgets/loading_indicator.dart:19-34 |
 
-## 13. 与「已知事实」的核对结果
+## 10. 与「已知事实」的核对结果
 
 1. **settings_page.dart 分区**：`服务器`（:31）→ `安全状态`（:55）→ `账号`（:116）→ `管理面板`（:168，仅管理员）→ `关于`（:203）五项全部在码、顺序一致；**但**「安全状态」与「账号」之间还渲染两张卡：`外观`（:109，标题 :350）与 `笔记目录`（:112，标题 :719）。页面可见卡片共 **7 张**（普通用户 6 张），"5 个分区"的说法漏了这 2 张。
 2. **album_backup_card.dart 开关**：`自动同步相册`（:320）、`远端目标目录`（:329，目录行而非开关）、`仅 Wi-Fi`（:353）、`仅充电时`（:358）四项全部确认，另有 `备份图片`（:343）、`备份视频`（:348）两个开关。

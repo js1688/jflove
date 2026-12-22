@@ -9,13 +9,15 @@ import { InfoBar, KVTable, PageHead, SectionTitle } from '../components/ui';
  * 因此本页内容**取自** `文档记录/版本发布记录/v<当前版本>.md` 的公开结论，
  * 并且**只在有真实记录时才写**，不编造变更条目。
  *
- * 已知的可核对事实（v1.11.3）：
- *   - 无接口增删（OpenAPI 90 个操作 / 12 个分组，与上一版一致）
- *   - 加密协议版本未变（X-Encrypted-Stream: v1）
- *   - 无 DDL 变更
- *   - 接口层语义变化在令牌：Access Token ≤1 小时硬上限、Refresh Token 30 天滚动续期
- *     （依据 `文档记录/版本发布记录/v1.11.3.md:11` 与
- *      `jflove-server/src/controllers/auth_controller.py:122-123` 的接口描述）
+ * 已知的可核对事实（v1.12.3）：
+ *   - v1.11.6 等安全修复：受保护接口空 body 400、_ts/_nonce 防重放、refresh 需 proof、
+ *     /docs 默认 404、init-admin 一次性引导口令、下载 meta_frame、Web 读接口 POST + 兼容头
+ *     （依据 `文档记录/版本发布记录/v1.11.6.md:12`、`jflove-server/src/utils/middleware.py:10-14`）
+ *   - v1.12.0 新增 3 个远程终端 HTTP 接口 + WebSocket /api/v1/remote/ws（OpenAPI 93 操作 / 13 分组），
+ *     新增 remote_devices / remote_terminal_sessions 两表（依据 `文档记录/版本发布记录/v1.12.0.md:11-12`、
+ *     `jflove-server/src/controllers/remote_terminal_controller.py:1-20`）
+ *   - v1.12.1~v1.12.3 无接口增删、无 DDL（桌面端修复）
+ *   - 加密协议版本未变（下载/预览 X-Encrypted-Stream: v1；stream 预览 v2）
  */
 export function ApiAnnouncementsPage() {
   return (
@@ -40,20 +42,29 @@ export function ApiAnnouncementsPage() {
             />
             <KVTable
               rows={[
-                ['接口增删', `无。本次发布 OpenAPI 仍为 ${openapi.total} 个操作 / 12 个分组。`],
-                ['加密协议', '未变，仍为 X-Encrypted-Stream: v1（ChaCha20-Poly1305 信封）。'],
-                ['数据库变更', '无 DDL。升级不需要执行任何迁移脚本。'],
                 [
-                  '令牌有效期语义',
-                  'Access Token 硬上限 1 小时（超出按服务端上限截断）；Refresh Token 固定 30 天滚动续期，且一次性轮换。客户端应在 Access Token 到期前主动调用 POST /auth/refresh，不要等 401 后重试。',
+                  '接口增删',
+                  `v1.11.6 未增删；v1.12.0 新增 3 个远程终端 HTTP 接口（POST /api/v1/remote/devices/report、/devices/list、/devices/offline）与 WebSocket /api/v1/remote/ws，当前 OpenAPI ${openapi.total} 个操作 / ${openapi.groupCount} 个分组；v1.12.1~v1.12.3 未增删。`,
                 ],
                 [
-                  '请求参数影响',
-                  'POST /auth/login 的 requested_ttl_seconds 只影响 Access Token，不再影响 Refresh Token 时长。旧客户端删掉有效期选择即可，无需改接口调用。',
+                  '加密协议',
+                  '信封算法未变（ChaCha20-Poly1305 + X25519 ECDH）；v1.11.6 起受保护接口空 body 一律 400、请求明文须带 _ts（±120s）/ _nonce 防重放、refresh=true 须带旧会话密钥 HMAC proof；Web 端读接口改 POST + 加密 body 并带兼容头 X-JFLove-Read-Method: GET（旧 GET query 仅过渡兼容）。协议标记：下载/预览 X-Encrypted-Stream: v1，/files/stream 为 v2（首帧 meta）。',
+                ],
+                [
+                  '数据库变更',
+                  'v1.12.0 新增 remote_devices、remote_terminal_sessions 两张表与 3 个索引；升级执行 jflove-db/migrate-1.12.0.sql（幂等），回滚用 rollback-1.12.0.sql。其余版本无 DDL。',
+                ],
+                [
+                  '初始化与文档',
+                  'POST /api/v1/auth/init-admin 需要一次性引导口令 bootstrap_token（服务端启动日志 / 数据目录 init-admin-token.txt / 环境变量 JFLOVE_INIT_ADMIN_TOKEN），成功后失效；/docs、/redoc、/openapi.json 默认 404（JFLOVE_DOCS_ENABLED=1 才开）。',
+                ],
+                [
+                  '下载与文件流',
+                  '下载请求带 meta_frame=true 时首帧为加密 JSON meta（file_size / version），响应头不再返回 X-Stream-Total / X-File-Version；客户端需按帧解析并在会话密钥过期时识别 X-JFLove-Session-Expired 响应头重建 ECDH 会话。',
                 ],
                 [
                   '客户端要求',
-                  '三端可独立升级；旧客户端仍可登录，只是不再能自定义会话时长。',
+                  '三端应同批次升级到当前版本以启用 fail-closed（非白名单明文响应直接报错）、防重放与下载 meta 帧；旧客户端在过渡期仍可登录，但缺少上述安全校验。',
                 ],
               ]}
             />
@@ -68,6 +79,11 @@ export function ApiAnnouncementsPage() {
               sub="只列真正会让老代码调不通的那几条"
             />
             <div className="space-y-3">
+              <ChangeItem
+                title="读接口不再把密文放进 URL query"
+                body="Web 端读请求改为 POST + 加密 body，并带兼容头 X-JFLove-Read-Method: GET；旧 GET ?nonce=&ciphertext= 仅过渡兼容，应尽快迁移。"
+                tag="收紧"
+              />
               <ChangeItem
                 title="文件合并协议改为强制异步"
                 body="旧客户端同步等待合并结果的做法不再被支持。服务端与 App / 桌面 / Web 必须同批次升级，旧客户端会被明确提示升级，不会静默失败。"

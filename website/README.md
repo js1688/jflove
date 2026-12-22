@@ -28,7 +28,7 @@ website/
 │   ├── screenshots.json      # 截图版本台账（version + sha256）
 │   └── meta.json             # 版本号 / 明文白名单 / 来源
 ├── docs/                     # 事实与规范（构建期不打包，供人读 + 门禁核对）
-│   ├── ui-facts*.md          # 三端 UI 事实清单（1179 条，逐条带 文件:行）
+│   ├── ui-facts*.md          # 三端 UI 事实清单（逐条带 文件:行，当前 1143 条）
 │   ├── guides-{desktop,web,mobile}.md  # 三端操作指引正文
 │   ├── api-contract.md       # 五步调用流程 + 加密细节
 │   └── design-spec.md        # 可判定的审美判据
@@ -61,7 +61,7 @@ $PY website/scripts/gen_releases.py        # 下载产物（GitHub Release）
 # 2. 门禁（退出码即判据）
 $PY scripts/check_website_sync.py          # 14 条（①~⑬，含 ②b）
 $PY scripts/check_website_sync.py --self-test
-$PY scripts/check_ui_facts.py              # 1179 条文案溯源到源码
+$PY scripts/check_ui_facts.py              # 全部 UI 文案溯源到源码
 ```
 
 **任何一步非 0，官网更新视为失败**，不得进入提交阶段。

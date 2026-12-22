@@ -1,4 +1,4 @@
-import { meta, openapi } from '../content';
+import { features, meta, openapi } from '../content';
 import { EntryCard, InfoBar, PageHead, SectionTitle } from '../components/ui';
 
 /**
@@ -52,10 +52,10 @@ export function DocsPage() {
             <EntryCard
               to="/api-announcements"
               title="API 公告"
-              badge="1 条"
-              desc="接口层的不兼容变更与升级要求。本版最重要的一条：文件合并协议为强制异步，服务端与三端必须同批次升级。"
+              badge="升级必读"
+              desc="接口层的不兼容变更与升级要求：v1.12.0 新增远程终端接口与两张表；v1.11.6 起空 body 400、防重放、init-admin 引导口令、/docs 默认关闭。"
               cta="看公告"
-              tags={['合并协议', '强制异步', `v${meta.version}`]}
+              tags={['远程终端', '防重放', `v${meta.version}`]}
             />
             <EntryCard
               to="/security"
@@ -69,7 +69,7 @@ export function DocsPage() {
               to="/features"
               title="功能特性"
               badge="产品"
-              desc="11 项能力逐条说清楚，每项标注三端支持度。适合先看「这产品能干什么」再决定装哪个端。"
+              desc={`${features.count} 项能力逐条说清楚，每项标注三端支持度。适合先看「这产品能干什么」再决定装哪个端。`}
               cta="看功能详情"
               tags={['三端矩阵', '能力清单']}
             />
