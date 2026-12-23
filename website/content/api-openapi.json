@@ -3,7 +3,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "JFLove Server",
-    "version": "1.12.3"
+    "version": "1.12.4"
   },
   "total": 93,
   "groupCount": 13,
@@ -590,7 +590,7 @@
           "method": "POST",
           "path": "/api/v1/auth/init-admin",
           "summary": "初始化管理员账号",
-          "description": "系统首次使用时创建管理员账号。若管理员已存在则返回 400。\n\n请求体（加密后）字段：\n- `username`：管理员用户名\n- `password`：管理员密码（受强度策略约束，至少 8 位）\n- `bootstrap_token`：一次性引导口令（服务端启动日志 / `jflove-db/init-admin-token.txt`，\n  或环境变量 `JFLOVE_INIT_ADMIN_TOKEN`）",
+          "description": "系统首次使用时创建管理员账号。若管理员已存在则返回 400。\n\n请求体（加密后）字段：\n- `username`：管理员用户名\n- `password`：管理员密码（受强度策略约束，至少 8 位）\n- `bootstrap_token`：一次性引导口令（服务端启动日志打印的口令文件：\n  本地部署 `jflove-db/init-admin-token.txt`，Docker 部署 `/data/init-admin-token.txt`；\n  或部署时设置的环境变量 `JFLOVE_INIT_ADMIN_TOKEN`）",
           "tag": "认证",
           "operationId": "init_admin_api_v1_auth_init_admin_post",
           "plain": false,

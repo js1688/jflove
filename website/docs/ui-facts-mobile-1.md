@@ -20,21 +20,38 @@
 ## 2. 登录页（lib/pages/login/login_page.dart）
 
 本页无 AppBar（品牌光晕整屏布局，`login_page.dart:79`）。
+v1.12.4 起为分步流程：`connect`（填地址 → 连接服务端）→ `login`（普通登录，**无引导口令**）或 `init-admin`（首次创建管理员，含引导口令 + 说明）。
 
 | 文案 | 位置/类型 | evidence |
 | --- | --- | --- |
-| `JFLove` | 品牌标题（渐变字） | `login_page.dart:120` |
-| `私有文档 & 笔记管理` | 标题下副标语 | `login_page.dart:130` |
-| `服务器地址` | 表单 labelText | `login_page.dart:160` |
-| `http://192.168.1.100:8989` | 服务器地址 hintText | `login_page.dart:161` |
-| `用户名` | 表单 labelText | `login_page.dart:176` |
-| `密码` | 表单 labelText | `login_page.dart:187` |
-| `登录` | 主按钮（渐变 PrimaryGradientButton label） | `login_page.dart:256` |
-| `引导口令（首次初始化管理员时填写）` | 首次初始化管理员的一次性引导口令输入框 labelText | `login_page.dart:210` |
-| `服务端启动日志 / 服务端数据目录 init-admin-token.txt` | 引导口令输入框 hintText | `login_page.dart:211` |
-| `首次初始化管理员需填写服务端引导口令` | 首次初始化管理员未填引导口令时的错误提示 | `login_page.dart:486` |
-| `请输入服务器地址` | 错误提示（页内红字） | `login_page.dart:280` |
-| `请输入用户名和密码` | 错误提示（页内红字） | `login_page.dart:284` |
+| `JFLove` | 品牌标题（渐变字） | `login_page.dart:136` |
+| `私有文档 & 笔记管理` | 标题下副标语 | `login_page.dart:146` |
+| `服务器地址` | 表单 labelText | `login_page.dart:236` |
+| `http://192.168.1.100:8989` | 服务器地址 hintText | `login_page.dart:237` |
+| `需填写完整的服务端地址（含协议与端口），例如 http://192.168.1.100:8989` | 地址提示 | `login_page.dart:248` |
+| `连接服务端` | 首屏主按钮（connect 步骤） | `login_page.dart:254` |
+| `连接中…` | 首屏主按钮加载态 | `login_page.dart:254` |
+| `用户名` | 普通登录 / 创建管理员表单 labelText | `login_page.dart:269` / `login_page.dart:334` |
+| `密码` | 普通登录 / 创建管理员表单 labelText | `login_page.dart:278` / `login_page.dart:343` |
+| `确认密码` | 创建管理员表单 labelText | `login_page.dart:352` |
+| `登录` | 普通登录主按钮 | `login_page.dart:286` |
+| `登录中…` | 普通登录主按钮加载态 | `login_page.dart:286` |
+| `更换服务器` | 返回 connect 步骤链接 | `login_page.dart:594` |
+| `系统尚未配置管理员，请创建管理员账号。完成后即可正常登录。` | 创建管理员步骤警告 | `login_page.dart:319` |
+| `引导口令` | 创建管理员步骤口令输入框 labelText | `login_page.dart:361` |
+| `粘贴服务端生成的一次性口令` | 引导口令输入框 hintText | `login_page.dart:362` |
+| `引导口令怎么填` | 引导口令说明块标题 | `login_page.dart:379` |
+| `仅首次创建管理员时需要，创建成功后立即失效；普通登录不用填。` | 引导口令说明（第 1 条） | `login_page.dart:388` |
+| `jflove-db/init-admin-token.txt` | 引导口令说明（本地部署路径） | `login_page.dart:390` |
+| `/data/init-admin-token.txt` | 引导口令说明（Docker 部署路径） | `login_page.dart:391` |
+| `JFLOVE_INIT_ADMIN_TOKEN` | 引导口令说明（环境变量） | `login_page.dart:392` |
+| `创建管理员并登录` | 创建管理员主按钮 | `login_page.dart:407` |
+| `创建中…` | 创建管理员主按钮加载态 | `login_page.dart:407` |
+| `请输入服务器地址` | 错误提示（页内红字） | `login_page.dart:630` |
+| `请输入用户名和密码` | 错误提示（页内红字） | `login_page.dart:672` |
+| `请填写用户名和密码` | 创建管理员表单校验提示 | `login_page.dart:700` |
+| `两次输入的密码不一致` | 创建管理员表单校验提示 | `login_page.dart:704` |
+| `请填写引导口令：服务端启动日志会打印口令文件路径（本地 jflove-db/init-admin-token.txt，Docker 为 /data/init-admin-token.txt），也可用部署时设置的 JFLOVE_INIT_ADMIN_TOKEN` | 创建管理员未填口令提示 | `login_page.dart:711` |
 
 ## 3. 磁盘浏览页（lib/pages/files/disk_browser_page.dart）
 

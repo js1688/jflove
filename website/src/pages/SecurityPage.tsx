@@ -105,7 +105,7 @@ L = 12 + N + 16 = 28 + N`}
               <Rule
                 n="04"
                 title="受保护接口 fail-closed 与文档收敛"
-                body="空 body 的受保护请求返回 400（不再当 {}）；重复密文信封或 _ts 过期 400；/docs、/redoc、/openapi.json 默认 404（JFLOVE_DOCS_ENABLED=1 才开）；首次 init-admin 需一次性引导口令（启动日志或 init-admin-token.txt，成功即失效）。客户端除三条明文白名单外，收到非信封成功响应须报错，不展示中间人数据。"
+                body="空 body 的受保护请求返回 400（不再当 {}）；重复密文信封或 _ts 过期 400；/docs、/redoc、/openapi.json 默认 404（JFLOVE_DOCS_ENABLED=1 才开）；首次 init-admin 需一次性引导口令（服务端启动日志打印的位置：本地 jflove-db/init-admin-token.txt 或 Docker /data/init-admin-token.txt，也可用环境变量 JFLOVE_INIT_ADMIN_TOKEN；成功即失效）。客户端除三条明文白名单外，收到非信封成功响应须报错，不展示中间人数据。"
               />
             </div>
           </div>

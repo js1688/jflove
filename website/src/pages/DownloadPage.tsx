@@ -43,7 +43,7 @@ export function DownloadPage() {
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-[13.5px] text-brand-700">
               <li>先在一台常开的机器（NAS / 服务器 / 家里的小主机）上装 <b>服务端</b>，见下面第 1 节</li>
               <li>再用下面第 2~4 节的<b>任意一个客户端</b>连上它</li>
-              <li>首次打开会在客户端里引导你<b>创建管理员账号</b>（还需填服务端启动日志 / `jflove-db/init-admin-token.txt` 里的一次性<b>引导口令</b>），不需要命令行</li>
+              <li>首次打开会在客户端里引导你<b>创建管理员账号</b>（仅首次创建管理员时才需要填一次性<b>引导口令</b>；口令在服务端启动日志打印的路径里——本地 <code>jflove-db/init-admin-token.txt</code>、Docker 挂载卷 <code>/data/init-admin-token.txt</code>，或部署时设置的 <code>JFLOVE_INIT_ADMIN_TOKEN</code>；成功后即失效，普通登录不用填），不需要命令行</li>
             </ol>
           </div>
 
@@ -155,7 +155,7 @@ curl http://127.0.0.1:8989/health            # 返回 {"status":"ok"} 就成了`
                 '点击下方按钮下载 .exe',
                 '双击运行，按向导装完（会创建开始菜单与卸载器）',
                 '首次打开填服务端地址：http://<服务器IP>:8989',
-                '按引导创建管理员账号（填引导口令）',
+                '按引导创建管理员账号（仅首次需要填引导口令）',
               ]}
               note="如果 Windows 提示「已保护你的电脑」，点「更多信息」→「仍要运行」。这是未购买代码签名证书的正常提示。"
             />

@@ -37,41 +37,48 @@
 
 ## 2. 登录页（pages/LoginPage.tsx）
 
+v1.12.4 起为分步流程：`connect`（填地址 → 连接服务端）→ `login`（普通登录，**无引导口令**）或 `init-admin`（首次创建管理员，含引导口令 + 说明）。
+
 | 控件 | 精确文案 | evidence |
 | --- | --- | --- |
-| 标题 | `JFLove` | `LoginPage.tsx:138` |
-| 副标语 | `所有通信均经过端到端加密，连接后自动交换临时会话密钥。` | `LoginPage.tsx:140` |
-| 表单标签 | `服务端地址` | `LoginPage.tsx:148` |
-| 地址输入框 placeholder | `例如 http://127.0.0.1:8989` | `LoginPage.tsx:161` |
-| 地址提示 | `需填写完整的服务端地址（含协议与端口），例如 http://127.0.0.1:8989` | `LoginPage.tsx:167` |
+| 标题 | `JFLove` | `LoginPage.tsx:208` |
+| 副标语 | `所有通信均经过端到端加密，连接后自动交换临时会话密钥。` | `LoginPage.tsx:210` |
+| 表单标签 | `服务端地址` | `LoginPage.tsx:218` |
+| 地址输入框 placeholder | `例如 http://127.0.0.1:8989` | `LoginPage.tsx:231` |
+| 地址提示 | `需填写完整的服务端地址（含协议与端口），例如 http://127.0.0.1:8989` | `LoginPage.tsx:237` |
 | 下拉面板标题 | `历史地址` | `ServerUrlInput.tsx:133` |
 | 下拉面板空态 | `暂无匹配的历史地址` | `ServerUrlInput.tsx:138` |
 | 删除历史按钮 aria-label | `删除历史地址 XXX` | `ServerUrlInput.tsx:159` |
-| 连接按钮 | `连接服务端` | `LoginPage.tsx:179` |
-| 连接按钮（加载中） | `连接中…` | `LoginPage.tsx:179` |
-| 管理员初始化警告 | `系统尚未配置管理员，请创建管理员账号。` | `LoginPage.tsx:262` |
-| 表单标签 | `引导口令` | `LoginPage.tsx:292` |
-| 引导口令输入框 placeholder | `服务端启动日志 / 服务端数据目录的 init-admin-token.txt` | `LoginPage.tsx:297` |
-| 引导口令校验提示 | `请输入服务端启动日志 / 服务端数据目录 init-admin-token.txt 中的引导口令` | `LoginPage.tsx:114` |
-| 表单标签 | `用户名` | `LoginPage.tsx:199` / `LoginPage.tsx:247` |
-| 表单标签 | `密码` | `LoginPage.tsx:208` / `LoginPage.tsx:257` |
-| 表单标签 | `确认密码` | `LoginPage.tsx:217` |
-| 返回按钮 | `返回` | `LoginPage.tsx:227` |
-| 创建按钮 | `创建管理员并登录` | `LoginPage.tsx:313` |
-| 创建按钮（加载中） | `创建中…` | `LoginPage.tsx:313` |
-| 登录按钮 | `登录` | `LoginPage.tsx:286` |
-| 登录按钮（加载中） | `登录中…` | `LoginPage.tsx:286` |
-| 版本号页脚 | `vXXX`（`v{APP_VERSION}`） | `LoginPage.tsx:486` |
+| 连接按钮 | `连接服务端` | `LoginPage.tsx:249` |
+| 连接按钮（加载中） | `连接中…` | `LoginPage.tsx:249` |
+| 管理员初始化警告 | `系统尚未配置管理员，请创建管理员账号。` | `LoginPage.tsx:266` |
+| 表单标签 | `引导口令` | `LoginPage.tsx:296` |
+| 引导口令输入框 placeholder | `粘贴服务端生成的一次性口令` | `LoginPage.tsx:301` |
+| 引导口令说明标题 | `引导口令怎么填` | `LoginPage.tsx:305` |
+| 引导口令说明（第 1 条） | `仅首次创建管理员时需要，创建成功后立即失效；普通登录不用填。` | `LoginPage.tsx:307` |
+| 引导口令说明（本地路径） | `jflove-db/init-admin-token.txt` | `LoginPage.tsx:311` |
+| 引导口令说明（Docker 路径） | `/data/init-admin-token.txt` | `LoginPage.tsx:312` |
+| 引导口令说明（环境变量） | `JFLOVE_INIT_ADMIN_TOKEN` | `LoginPage.tsx:315` |
+| 表单标签 | `用户名` | `LoginPage.tsx:269` / `LoginPage.tsx:343` |
+| 表单标签 | `密码` | `LoginPage.tsx:278` / `LoginPage.tsx:353` |
+| 表单标签 | `确认密码` | `LoginPage.tsx:287` |
+| 返回按钮 | `返回` | `LoginPage.tsx:323` |
+| 创建按钮 | `创建管理员并登录` | `LoginPage.tsx:333` |
+| 创建按钮（加载中） | `创建中…` | `LoginPage.tsx:333` |
+| 登录按钮 | `登录` | `LoginPage.tsx:370` |
+| 登录按钮（加载中） | `登录中…` | `LoginPage.tsx:370` |
+| 版本号页脚 | `vXXX`（`v{APP_VERSION}`） | `LoginPage.tsx:506` |
 
 错误/提示文案：
 
 | 控件 | 精确文案 | evidence |
 | --- | --- | --- |
-| 连接失败提示 | `连接失败，请检查服务器地址` | `LoginPage.tsx:74` |
-| 表单校验提示 | `请填写用户名和密码` | `LoginPage.tsx:83` / `LoginPage.tsx:106` |
-| 密码校验提示 | `两次输入的密码不一致` | `LoginPage.tsx:87` |
-| 创建管理员失败提示 | `创建管理员失败` | `LoginPage.tsx:97` |
-| 登录失败提示 | `登录失败` | `LoginPage.tsx:114` |
+| 连接失败提示 | `连接失败，请检查服务器地址` | `LoginPage.tsx:97` |
+| 表单校验提示 | `请填写用户名和密码` | `LoginPage.tsx:106` / `LoginPage.tsx:137` |
+| 密码校验提示 | `两次输入的密码不一致` | `LoginPage.tsx:110` |
+| 引导口令校验提示 | `请填写引导口令：服务端启动日志会打印口令文件路径（本地 jflove-db/init-admin-token.txt，Docker 为 /data/init-admin-token.txt），也可用部署时设置的 JFLOVE_INIT_ADMIN_TOKEN` | `LoginPage.tsx:115` |
+| 创建管理员失败提示 | `创建管理员失败` | `LoginPage.tsx:128` |
+| 登录失败提示 | `登录失败` | `LoginPage.tsx:156` |
 
 ## 3. 磁盘列表页（pages/FileListPage.tsx）
 

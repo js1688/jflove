@@ -44,7 +44,7 @@ export function ApiAnnouncementsPage() {
               rows={[
                 [
                   '接口增删',
-                  `v1.11.6 未增删；v1.12.0 新增 3 个远程终端 HTTP 接口（POST /api/v1/remote/devices/report、/devices/list、/devices/offline）与 WebSocket /api/v1/remote/ws，当前 OpenAPI ${openapi.total} 个操作 / ${openapi.groupCount} 个分组；v1.12.1~v1.12.3 未增删。`,
+                  `v1.11.6 未增删；v1.12.0 新增 3 个远程终端 HTTP 接口（POST /api/v1/remote/devices/report、/devices/list、/devices/offline）与 WebSocket /api/v1/remote/ws，当前 OpenAPI ${openapi.total} 个操作 / ${openapi.groupCount} 个分组；v1.12.1~v1.12.4 未增删（v1.12.4 仅登录页引导口令交互与文案调整，无接口变化）。`,
                 ],
                 [
                   '加密协议',
@@ -56,7 +56,7 @@ export function ApiAnnouncementsPage() {
                 ],
                 [
                   '初始化与文档',
-                  'POST /api/v1/auth/init-admin 需要一次性引导口令 bootstrap_token（服务端启动日志 / 数据目录 init-admin-token.txt / 环境变量 JFLOVE_INIT_ADMIN_TOKEN），成功后失效；/docs、/redoc、/openapi.json 默认 404（JFLOVE_DOCS_ENABLED=1 才开）。',
+                  'POST /api/v1/auth/init-admin 需要一次性引导口令 bootstrap_token（服务端启动日志打印的位置：本地 jflove-db/init-admin-token.txt、Docker /data/init-admin-token.txt，或环境变量 JFLOVE_INIT_ADMIN_TOKEN），成功后失效；/docs、/redoc、/openapi.json 默认 404（JFLOVE_DOCS_ENABLED=1 才开）。',
                 ],
                 [
                   '下载与文件流',

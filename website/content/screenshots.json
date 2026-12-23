@@ -1,5 +1,5 @@
 {
-  "version": "1.12.3",
+  "version": "1.12.4",
   "note": "每张截图的版本绑定台账。截图工具重跑后必须重新生成，否则 sha256 对不上，门禁⑫会红。",
   "anchors": {
     "web": "settings",
@@ -13,85 +13,85 @@
       "shots": {
         "admin-disks": {
           "file": "desktop/admin-disks.png",
-          "version": "1.12.3",
-          "sha256": "6888ab4393e7e2d7",
+          "version": "1.12.4",
+          "sha256": "2e7ea353511a85c0",
           "size": "1440x900"
         },
         "admin-permissions": {
           "file": "desktop/admin-permissions.png",
-          "version": "1.12.3",
-          "sha256": "a1a9fa5f3b791545",
+          "version": "1.12.4",
+          "sha256": "a7a70c1b7772c209",
           "size": "1440x900"
         },
         "admin-system": {
           "file": "desktop/admin-system.png",
-          "version": "1.12.3",
+          "version": "1.12.4",
           "sha256": "867381d2a73e488b",
           "size": "1440x900"
         },
         "admin-users": {
           "file": "desktop/admin-users.png",
-          "version": "1.12.3",
-          "sha256": "f1e24bd42c511ba7",
+          "version": "1.12.4",
+          "sha256": "d0bba6b2518ee712",
           "size": "1440x900"
         },
         "editor": {
           "file": "desktop/editor.png",
-          "version": "1.12.3",
+          "version": "1.12.4",
           "sha256": "3bf6697c06ff4193",
           "size": "1440x900"
         },
         "files-disks": {
           "file": "desktop/files-disks.png",
-          "version": "1.12.3",
-          "sha256": "e94cd230396d7f28",
+          "version": "1.12.4",
+          "sha256": "42fbb45f41acd98e",
           "size": "1440x900"
         },
         "login": {
           "file": "desktop/login.png",
-          "version": "1.12.3",
-          "sha256": "7a1f144c4ae91edc",
+          "version": "1.12.4",
+          "sha256": "a88fca3595099b35",
           "size": "1440x900"
         },
         "notes": {
           "file": "desktop/notes.png",
-          "version": "1.12.3",
+          "version": "1.12.4",
           "sha256": "9ca217ffd03769c7",
           "size": "1440x900"
         },
         "offline": {
           "file": "desktop/offline.png",
-          "version": "1.12.3",
+          "version": "1.12.4",
           "sha256": "02809ff9417ccb0b",
           "size": "1440x900"
         },
         "remote": {
           "file": "desktop/remote.png",
-          "version": "1.12.3",
+          "version": "1.12.4",
           "sha256": "df85f3f9d2bb2a6e",
           "size": "1440x900"
         },
         "security": {
           "file": "desktop/security.png",
-          "version": "1.12.3",
-          "sha256": "80e32d6a99af10f0",
+          "version": "1.12.4",
+          "sha256": "e35042006ab5a67c",
           "size": "1440x900"
         },
         "settings": {
           "file": "desktop/settings.png",
-          "version": "1.12.3",
-          "sha256": "5924e42e36e16c17",
+          "version": "1.12.4",
+          "sha256": "f97378ce731f49e0",
           "size": "1440x900"
         },
         "sync": {
           "file": "desktop/sync.png",
-          "version": "1.12.3",
+          "version": "1.12.4",
           "sha256": "32f1277eb8beb07e",
           "size": "1440x900"
         },
         "transfer": {
           "file": "desktop/transfer.png",
-          "version": "1.12.3",
+          "version": "1.12.4",
           "sha256": "94c1fe15f44ced07",
           "size": "1440x900"
         }
@@ -103,44 +103,44 @@
       "shots": {
         "album": {
           "file": "mobile/album.png",
-          "version": "1.12.3",
-          "sha256": "d0c90122ac75b0e3",
+          "version": "1.12.4",
+          "sha256": "e93607b011dd96ed",
           "size": "1080x2400"
         },
         "files": {
           "file": "mobile/files.png",
-          "version": "1.12.3",
-          "sha256": "5dc98d770e81c2e7",
+          "version": "1.12.4",
+          "sha256": "0b8fdf30619cb6c4",
           "size": "1080x2400"
         },
         "login": {
           "file": "mobile/login.png",
-          "version": "1.12.3",
-          "sha256": "d418c404f74b7740",
+          "version": "1.12.4",
+          "sha256": "6d24ae59243aac78",
           "size": "1080x2400"
         },
         "notes": {
           "file": "mobile/notes.png",
-          "version": "1.12.3",
-          "sha256": "ad8379fb2d0734ff",
+          "version": "1.12.4",
+          "sha256": "0f640c81a0226f88",
           "size": "1080x2400"
         },
         "offline": {
           "file": "mobile/offline.png",
-          "version": "1.12.3",
-          "sha256": "9f09c8a0b854e492",
+          "version": "1.12.4",
+          "sha256": "57c123970bb44992",
           "size": "1080x2400"
         },
         "settings": {
           "file": "mobile/settings.png",
-          "version": "1.12.3",
-          "sha256": "088b61aef329ce48",
+          "version": "1.12.4",
+          "sha256": "36adc08dd55cd2e7",
           "size": "1080x2400"
         },
         "transfer": {
           "file": "mobile/transfer.png",
-          "version": "1.12.3",
-          "sha256": "eb49ae0a8e485be0",
+          "version": "1.12.4",
+          "sha256": "1ef75dce2f55659f",
           "size": "1080x2400"
         }
       }
@@ -151,73 +151,73 @@
       "shots": {
         "admin-disks": {
           "file": "web/admin-disks.png",
-          "version": "1.12.3",
-          "sha256": "5fded68e3797f0bb",
+          "version": "1.12.4",
+          "sha256": "3bc634f002c983d6",
           "size": "1440x900"
         },
         "admin-permissions": {
           "file": "web/admin-permissions.png",
-          "version": "1.12.3",
-          "sha256": "7ae88ca4faf73231",
+          "version": "1.12.4",
+          "sha256": "9df116454352e587",
           "size": "1440x900"
         },
         "admin-system": {
           "file": "web/admin-system.png",
-          "version": "1.12.3",
+          "version": "1.12.4",
           "sha256": "763f34cdba2131f3",
           "size": "1440x900"
         },
         "admin-users": {
           "file": "web/admin-users.png",
-          "version": "1.12.3",
-          "sha256": "6cf248b9ff2cf510",
+          "version": "1.12.4",
+          "sha256": "d68eb1249a4d8e5d",
           "size": "1440x900"
         },
         "files-browser": {
           "file": "web/files-browser.png",
-          "version": "1.12.3",
+          "version": "1.12.4",
           "sha256": "4208f56c91e6296f",
           "size": "1440x900"
         },
         "files-disks": {
           "file": "web/files-disks.png",
-          "version": "1.12.3",
-          "sha256": "8769e7176fe64911",
+          "version": "1.12.4",
+          "sha256": "98928b375d2ed6e8",
           "size": "1440x900"
         },
         "login": {
           "file": "web/login.png",
-          "version": "1.12.3",
-          "sha256": "1f44c93ac92306f0",
+          "version": "1.12.4",
+          "sha256": "679de1021cbe19c8",
           "size": "1440x900"
         },
         "notes": {
           "file": "web/notes.png",
-          "version": "1.12.3",
+          "version": "1.12.4",
           "sha256": "1c4d1a246cd5c274",
           "size": "1440x900"
         },
         "offline": {
           "file": "web/offline.png",
-          "version": "1.12.3",
+          "version": "1.12.4",
           "sha256": "55d07652010c6be1",
           "size": "1440x900"
         },
         "security": {
           "file": "web/security.png",
-          "version": "1.12.3",
-          "sha256": "ad955cfd37119967",
+          "version": "1.12.4",
+          "sha256": "fab564c2783b544e",
           "size": "1440x900"
         },
         "settings": {
           "file": "web/settings.png",
-          "version": "1.12.3",
-          "sha256": "a243fba25092ad24",
+          "version": "1.12.4",
+          "sha256": "43624e952615f840",
           "size": "1440x900"
         },
         "transfer": {
           "file": "web/transfer.png",
-          "version": "1.12.3",
+          "version": "1.12.4",
           "sha256": "02a5b6eff2566881",
           "size": "1440x900"
         }
