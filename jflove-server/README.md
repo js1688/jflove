@@ -74,8 +74,10 @@ venv-linux/bin/uvicorn src.main:app --host 0.0.0.0 --port 8989 --reload        #
 API 文档默认关闭；需要时设 `JFLOVE_DOCS_ENABLED=1` 后再访问 `http://localhost:8989/docs`。
 （`/docs`、`/redoc`、`/openapi.json` 默认 404，避免未认证暴露接口清单）
 
-首次初始化管理员需要**一次性引导口令**：未设 `JFLOVE_INIT_ADMIN_TOKEN` 时启动会生成随机口令，
-写入 `jflove-db/init-admin-token.txt`（0600），创建管理员成功后自动失效；三端「创建管理员」页有「引导口令」输入。
+首次初始化管理员需要**一次性引导口令**（仅首次创建管理员时需要，成功后自动失效，普通登录不用填）：
+未设 `JFLOVE_INIT_ADMIN_TOKEN` 时启动会生成随机口令并写入 `jflove-db/init-admin-token.txt`
+（Docker 部署挂在 `/data/init-admin-token.txt`；0600；启动日志会打印实际文件路径），
+创建管理员成功后自动失效；三端「创建管理员」页有「引导口令」输入框与完整说明。
 
 ---
 

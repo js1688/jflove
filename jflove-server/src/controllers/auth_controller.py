@@ -76,8 +76,9 @@ async def key_exchange(body: KeyExchangeRequest, request: Request):
         "请求体（加密后）字段：\n"
         "- `username`：管理员用户名\n"
         "- `password`：管理员密码（受强度策略约束，至少 8 位）\n"
-        "- `bootstrap_token`：一次性引导口令（服务端启动日志 / `jflove-db/init-admin-token.txt`，\n"
-        "  或环境变量 `JFLOVE_INIT_ADMIN_TOKEN`）"
+        "- `bootstrap_token`：一次性引导口令（服务端启动日志打印的口令文件：\n"
+        "  本地部署 `jflove-db/init-admin-token.txt`，Docker 部署 `/data/init-admin-token.txt`；\n"
+        "  或部署时设置的环境变量 `JFLOVE_INIT_ADMIN_TOKEN`）"
     ),
 )
 async def init_admin(request: Request, db: aiosqlite.Connection = Depends(get_db)):

@@ -111,7 +111,11 @@ export function LoginPage() {
       return;
     }
     if (!bootstrapToken.trim()) {
-      setError('请输入服务端启动日志 / 服务端数据目录 init-admin-token.txt 中的引导口令');
+      setError(
+        '请填写引导口令：服务端启动日志会打印口令文件路径'
+        + '（本地 jflove-db/init-admin-token.txt，Docker 为 /data/init-admin-token.txt），'
+        + '也可用部署时设置的 JFLOVE_INIT_ADMIN_TOKEN',
+      );
       return;
     }
     setLoading(true);
@@ -294,9 +298,25 @@ export function LoginPage() {
               type="password"
               value={bootstrapToken}
               onChange={e => setBootstrapToken(e.target.value)}
-              placeholder="服务端启动日志 / 服务端数据目录的 init-admin-token.txt"
+              placeholder="粘贴服务端生成的一次性口令"
               className="input"
             />
+            <div className="mt-2 rounded-md border border-line bg-surface-2 p-3 text-[11.5px] leading-relaxed text-muted">
+              <p className="mb-1 text-[12px] font-medium text-fg">引导口令怎么填</p>
+              <p>
+                · 仅首次创建管理员时需要，创建成功后立即失效；普通登录不用填。
+              </p>
+              <p>
+                · 在哪里找：服务端启动日志会打印口令文件的完整路径。本地部署是{' '}
+                <code>jflove-db/init-admin-token.txt</code>，Docker 部署是挂载卷里的{' '}
+                <code>/data/init-admin-token.txt</code>。
+              </p>
+              <p>
+                · 若部署时设置了 <code>JFLOVE_INIT_ADMIN_TOKEN</code>{' '}
+                环境变量，则直接填它的值。
+              </p>
+              <p>· 打开文件复制整行内容（去掉首尾空白）粘贴到上面的输入框。</p>
+            </div>
           </div>
           <div className="flex gap-2">
             <Button variant="ghost" icon="back" onClick={() => setStep('connect')}>

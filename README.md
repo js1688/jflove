@@ -24,7 +24,7 @@ docker run -d --name jflove-web -p 8080:80 --restart=always \
   ghcr.io/js1688/jflove-web:<版本号>
 ```
 
-1. 打开 `http://<服务器地址>:8080`，填入服务端地址（如 `http://192.168.1.10:8989`）；系统尚无管理员时会引导**创建管理员账号**（需填入服务端启动日志或 `jflove-db/init-admin-token.txt` 中的一次性引导口令）
+1. 打开 `http://<服务器地址>:8080`，填入服务端地址（如 `http://192.168.1.10:8989`）；系统尚无管理员时会引导**创建管理员账号**（引导口令见服务端启动日志打印的文件路径：本地部署 `jflove-db/init-admin-token.txt`，Docker 部署 `/data/init-admin-token.txt`，或部署时设置的 `JFLOVE_INIT_ADMIN_TOKEN`；仅首次创建管理员需要，成功后即失效，普通登录不用填）
 2. 登录后在「磁盘管理」把 `/storage` 下的某个目录登记为**虚拟磁盘**，再给账号配好读 / 写 / 删权限
 3. 桌面端 / 移动端从 [GitHub Releases](https://github.com/js1688/jflove/releases) 下载安装包（Windows `*-setup.exe`、Linux/Fedora `*.rpm`）与 Android APK，首次启动填同一个服务端地址即可登录
 
@@ -273,7 +273,7 @@ docker run -d --name jflove-web -p 8080:80 --restart=always \
 - **URL 不携带业务参数**：桌面端/移动端所有业务参数在加密 body 中传递；Web 端只读接口为 **`POST` + 加密 body**（带兼容头 `X-JFLove-Read-Method: GET`），不再把加密信封放进 URL query（旧 `GET ?nonce=...&ciphertext=...` 仅过渡期兼容），防止 URL/代理日志泄漏
 - **客户端 fail-closed**：除三条明文白名单外，三端收到的成功响应必须是可解开的加密信封，否则报「响应解密失败」（不展示中间人伪造的数据/明文 detail）
 - **请求防重放**：请求明文带 `_ts`（毫秒，±120s）/`_nonce`（16B Base64），服务端去重；重复/过期 400；空 body 受保护接口 400；`refresh=true` 需旧会话密钥 HMAC `proof`
-- **接口清单与初始化管理**：`/docs` `/redoc` `/openapi.json` 默认 404（`JFLOVE_DOCS_ENABLED=1` 才开）；首次 `init-admin` 需一次性引导口令（`JFLOVE_INIT_ADMIN_TOKEN` 或服务端数据目录 `init-admin-token.txt`，0600，成功后失效）
+- **接口清单与初始化管理**：`/docs` `/redoc` `/openapi.json` 默认 404（`JFLOVE_DOCS_ENABLED=1` 才开）；首次 `init-admin` 需一次性引导口令（`JFLOVE_INIT_ADMIN_TOKEN`，或服务端数据目录 `init-admin-token.txt`——本地 `jflove-db/`、Docker `/data/`，0600，成功后失效）
 - **下载元数据**：响应头不再返回 `X-Stream-Total`/`X-File-Version`，客户端请求 `meta_frame=true` 时由加密流首帧 JSON meta 下发
 - **同机静态加密**：服务端 SSH 凭据 `sealed:` 密文入库、上传临时分片 `JFLV1:` 密文（目录 0700）；桌面端 keyring 优先（Windows 打包需 `pywin32-ctypes` 随包），旧 `.local-dek` 迁移 keyring（DEK 冲突拒绝迁移），`JFLOVE_REQUIRE_KEYRING=1` 拒绝降级；镜像不含 `*.pem` / 引导口令
 

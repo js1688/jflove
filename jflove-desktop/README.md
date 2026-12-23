@@ -679,7 +679,7 @@ jflove-desktop/
 其余接口的成功响应必须是可解开的信封，否则抛 `ApiError(502, "响应解密失败…")`，
 非白名单路径的明文错误 detail 也不展示（防中间人注入伪造数据）。
 请求明文自动注入 `_ts`/`_nonce` 防重放；密钥刷新需带旧会话密钥 `proof`；
-首次初始化管理员需引导口令；下载总大小与版本改由加密 meta 帧下发。
+首次初始化管理员需引导口令（仅「创建管理员」页出现，普通登录不显示）；口令位置见服务端启动日志（本地 `jflove-db/init-admin-token.txt` / Docker `/data/init-admin-token.txt`）或 `JFLOVE_INIT_ADMIN_TOKEN`；下载总大小与版本改由加密 meta 帧下发。
 
 ---
 

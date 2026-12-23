@@ -1,23 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../config/design_tokens.dart';
 import '../../models/user.dart' show LoginStep;
-import 'package:qr_flutter/qr_flutter.dart';
 import '../../providers/session_provider.dart';
 import '../../services/server_history_service.dart';
+import '../../utils/session.dart' show SessionManager;
 import '../../widgets/app_card.dart';
 
 /// 登录页
 ///
 /// 对标桌面端 `jflove-desktop/ui/src/pages/LoginPage.tsx`。
-/// 功能：服务器地址 + 历史记录 + 密钥交换 + 管理员初始化 + 用户登录 + TTL 选择。
+/// 功能：服务器地址 + 历史记录 + 密钥交换 + 管理员初始化 + 用户登录 + TOTP 两步验证。
 ///
-/// v1.5.0：唯一的「品牌时刻」页面 —— 背景改品牌光晕 + 极淡网格
-/// （对标 Web 端 `AuthLayout` 的多层径向渐变），表单主体收进统一 `AppCard`，
-/// Logo 用 `t.gradBrand` 渐变块，标题用渐变字，主按钮用 `PrimaryGradientButton`。
-/// **登录逻辑（服务器地址历史、密钥交换、管理员初始化、错误文案）与 v1.4.2 完全一致。**
+/// v1.12.4：改为与桌面端 / Web 端一致的**分步流程** —— `connect`（填服务端地址并连接）
+/// → `admin-exists` 探测结果决定进入 `login`（普通登录）或 `init-admin`（首次创建管理员）。
+/// 引导口令只在「首次创建管理员」步骤出现；有管理员时登录页不再显示口令框，
+/// 避免用户误以为普通登录必填。
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
 
@@ -27,17 +28,22 @@ class LoginPage extends ConsumerStatefulWidget {
 
 class _LoginPageState extends ConsumerState<LoginPage> {
   final _serverController = TextEditingController();
+  /// Autocomplete 需要与 `_serverController` 配对的 focusNode
+  final _serverFocusNode = FocusNode();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
+  /// 首次创建管理员时的「确认密码」
+  final _confirmPasswordController = TextEditingController();
   /// v1.11.4：首次初始化管理员的一次性引导口令（服务端启动日志/文件）
   final _bootstrapController = TextEditingController();
   bool _isLoading = false;
   String? _errorMsg;
 
-  // ── 两步验证（v1.11.0 认证体系 v2.0）──
-  /// 当前登录步骤：`credentials` 凭据 / `totp-verify` 验证码 / `totp-setup` 首次配置
-  String _loginStep = 'credentials';
-  /// 中间态令牌（第一/二步之间传递）
+  /// 当前页面步骤（与桌面端 / Web 端一致）：
+  /// `connect` 填地址并连接 → `login` 普通登录 / `init-admin` 首次创建管理员
+  /// → `totp-verify` 验证码 / `totp-setup` 首次配置 / `recovery-show` 恢复码展示
+  String _step = 'connect';
+  /// 中间态令牌（TOTP 第一/二步之间传递）
   String _challengeToken = '';
   /// 首次配置时的 Base32 密钥（手动输入用）
   String _totpSecret = '';
@@ -48,7 +54,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   /// 配置成功后的一次性恢复码（只展示这一次）
   List<String> _recoveryCodes = const [];
   List<String> _serverHistory = [];
-
 
   @override
   void initState() {
@@ -73,7 +78,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       _usernameController.text = session.username;
     }
 
-    // 4. 加载服务器历史
+    // 3. 加载服务器历史
     if (mounted) {
       setState(() => _serverHistory = historyService.history);
     }
@@ -143,209 +148,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         ),
                         SizedBox(height: t.s6),
 
-                        // 服务器地址（带历史下拉建议）
-                        Autocomplete<String>(
-                          optionsBuilder: (textEditingValue) {
-                            if (textEditingValue.text.isEmpty) {
-                              return _serverHistory;
-                            }
-                            return _serverHistory.where(
-                              (addr) => addr.contains(textEditingValue.text),
-                            );
-                          },
-                          onSelected: (value) => _serverController.text = value,
-                          fieldViewBuilder:
-                              (
-                                context,
-                                textEditingController,
-                                focusNode,
-                                onSubmitted,
-                              ) {
-                                // 同步 Autocomplete 的 controller 到 _serverController
-                                _serverController.text =
-                                    textEditingController.text;
-                                return TextField(
-                                  controller: textEditingController,
-                                  focusNode: focusNode,
-                                  decoration: const InputDecoration(
-                                    labelText: '服务器地址',
-                                    hintText: 'http://192.168.1.100:8989',
-                                    prefixIcon: Icon(Icons.dns_outlined),
-                                  ),
-                                  onSubmitted: (_) => onSubmitted(),
-                                  onChanged: (v) =>
-                                      _serverController.text = v,
-                                );
-                              },
-                        ),
-                        SizedBox(height: t.s3),
-
-                        // 用户名
-                        TextField(
-                          controller: _usernameController,
-                          decoration: const InputDecoration(
-                            labelText: '用户名',
-                            prefixIcon: Icon(Icons.person_outline),
-                          ),
-                        ),
-                        SizedBox(height: t.s3),
-
-                        // ── 步骤分支（v1.11.0 认证体系 v2.0）──
-                        if (_loginStep == 'credentials') ...[
-                          // 密码
-                          TextField(
-                            controller: _passwordController,
-                            obscureText: true,
-                            decoration: const InputDecoration(
-                              labelText: '密码',
-                              prefixIcon: Icon(Icons.lock_outline),
-                            ),
-                          ),
-                          SizedBox(height: t.s3),
-                          // v1.11.4：首次初始化管理员需一次性引导口令（非首次留空即可）
-                          TextField(
-                            controller: _bootstrapController,
-                            obscureText: true,
-                            decoration: const InputDecoration(
-                              labelText: '引导口令（首次初始化管理员时填写）',
-                              hintText: '服务端启动日志 / 服务端数据目录 init-admin-token.txt',
-                              prefixIcon: Icon(Icons.key_outlined),
-                            ),
-                          ),
-                          SizedBox(height: t.s3),
-
-                        ] else if (_loginStep == 'totp-verify') ...[
-                          // 两步验证：输入验证码
-                          Text(
-                            '该账号已启用两步验证，请输入认证器 App 中显示的 6 位验证码。',
-                            style: TextStyle(fontSize: 13, color: t.fgMuted),
-                          ),
-                          SizedBox(height: t.s3),
-                          TextField(
-                            controller: _totpController,
-                            keyboardType: TextInputType.number,
-                            autofocus: true,
-                            maxLength: 9,
-                            decoration: const InputDecoration(
-                              labelText: '验证码',
-                              prefixIcon: Icon(Icons.pin_outlined),
-                              counterText: '',
-                            ),
-                          ),
-                          Text(
-                            '手机丢失时可用恢复码（格式 XXXX-XXXX）',
-                            style: TextStyle(fontSize: 11, color: t.fgSubtle),
-                          ),
-                        ] else if (_loginStep == 'totp-setup') ...[
-                          // 首次配置：显示密钥 + 二维码引导
-                          Text(
-                            '管理员要求启用两步验证。请用认证器 App 扫描下方二维码，'
-                            '或手动输入密钥。',
-                            style: TextStyle(fontSize: 13, color: t.fgMuted),
-                          ),
-                          SizedBox(height: t.s3),
-                          if (_totpUri.isNotEmpty)
-                            Center(
-                              child: Container(
-                                padding: EdgeInsets.all(t.s2),
-                                color: Colors.white,
-                                child: QrImageView(
-                                  data: _totpUri,
-                                  size: 168,
-                                  backgroundColor: Colors.white,
-                                ),
-                              ),
-                            ),
-                          SizedBox(height: t.s3),
-                          Container(
-                            width: double.infinity,
-                            padding: EdgeInsets.all(t.s2),
-                            decoration: BoxDecoration(
-                              color: t.bgSunken,
-                              borderRadius: BorderRadius.circular(t.rMd),
-                              border: Border.all(color: t.borderDefault),
-                            ),
-                            child: SelectableText(
-                              _totpSecret,
-                              style: TextStyle(
-                                fontSize: 12, letterSpacing: 1.2,
-                                color: t.fgDefault,
-                              ),
-                            ),
-                          ),
-                          SizedBox(height: t.s3),
-                          TextField(
-                            controller: _totpController,
-                            keyboardType: TextInputType.number,
-                            maxLength: 6,
-                            autofocus: true,
-                            decoration: const InputDecoration(
-                              labelText: '认证器显示的 6 位验证码',
-                              prefixIcon: Icon(Icons.pin_outlined),
-                              counterText: '',
-                            ),
-                          ),
-                        ] else ...[
-                          // 恢复码展示（**只此一次**，必须让用户确认已保存）
-                          Container(
-                            padding: EdgeInsets.all(t.s3),
-                            decoration: BoxDecoration(
-                              color: AppTokens.warning500.withValues(
-                                alpha: 0.10,
-                              ),
-                              borderRadius: BorderRadius.circular(t.rMd),
-                              border: Border.all(
-                                color: AppTokens.warning500.withValues(
-                                  alpha: 0.35,
-                                ),
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '请立即保存以下恢复码',
-                                  style: TextStyle(
-                                    fontSize: 13, fontWeight: FontWeight.w600,
-                                    color: t.fgDefault,
-                                  ),
-                                ),
-                                SizedBox(height: t.s1),
-                                Text(
-                                  '手机丢失且无法接收验证码时可用。'
-                                  '每个只能使用一次，离开此页后无法再次查看。',
-                                  style: TextStyle(
-                                    fontSize: 12, color: t.fgMuted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          SizedBox(height: t.s3),
-                          Container(
-                            width: double.infinity,
-                            padding: EdgeInsets.all(t.s3),
-                            decoration: BoxDecoration(
-                              color: t.bgSunken,
-                              borderRadius: BorderRadius.circular(t.rMd),
-                              border: Border.all(color: t.borderDefault),
-                            ),
-                            child: Wrap(
-                              spacing: t.s4,
-                              runSpacing: t.s2,
-                              children: _recoveryCodes
-                                  .map((c) => SelectableText(
-                                        c,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontFamily: 'monospace',
-                                          color: t.fgDefault,
-                                        ),
-                                      ))
-                                  .toList(),
-                            ),
-                          ),
-                        ],
+                        // ── 步骤分支 ──
+                        if (_step == 'connect') ..._buildConnectStep(t)
+                        else if (_step == 'init-admin') ..._buildInitAdminStep(t)
+                        else if (_step == 'login') ..._buildLoginStep(t)
+                        else if (_step == 'totp-verify') ..._buildTotpVerifyStep(t)
+                        else if (_step == 'totp-setup') ..._buildTotpSetupStep(t)
+                        else ..._buildRecoveryStep(t),
 
                         // 错误提示（文案与 v1.4.2 一致，仅换成语义色令牌）
                         if (_errorMsg != null) ...[
@@ -385,33 +194,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             ),
                           ),
                         ],
-
-                        SizedBox(height: t.s6),
-
-                        // 主操作按钮（按步骤切换）
-                        PrimaryGradientButton(
-                          label: _loginStep == 'totp-verify'
-                              ? '验证并登录'
-                              : _loginStep == 'totp-setup'
-                                  ? '完成配置'
-                                  : _loginStep == 'recovery-show'
-                                      ? '我已保存，进入系统'
-                                      : '登录',
-                          icon: _loginStep == 'credentials'
-                              ? Icons.login_rounded
-                              : Icons.verified_user_outlined,
-                          loading: _isLoading,
-                          expand: true,
-                          onPressed: _isLoading
-                              ? null
-                              : _loginStep == 'totp-verify'
-                                  ? _handleTotpVerify
-                                  : _loginStep == 'totp-setup'
-                                      ? _handleTotpSetup
-                                      : _loginStep == 'recovery-show'
-                                          ? _finishSetup
-                                          : _handleLogin,
-                        ),
                       ],
                     ),
                   ),
@@ -422,6 +204,403 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         ),
       ),
     );
+  }
+
+  /// 步骤 1：填服务端地址并连接（探测管理员是否存在）
+  List<Widget> _buildConnectStep(AppTokens t) {
+    return [
+      // 服务器地址（带历史下拉建议）
+      //
+      // v1.12.4：显式传入 `textEditingController: _serverController`，
+      // 让输入框的文本与 `_serverController` 是**同一个** controller ——
+      // 否则 Autocomplete 会另建内部 controller，`_restoreUserPreferences()`
+      // 预填的地址不会显示在输入框里，用户直接点「连接服务端」会得到「请输入服务器地址」。
+      Autocomplete<String>(
+        textEditingController: _serverController,
+        focusNode: _serverFocusNode,
+        optionsBuilder: (textEditingValue) {
+          if (textEditingValue.text.isEmpty) {
+            return _serverHistory;
+          }
+          return _serverHistory.where(
+            (addr) => addr.contains(textEditingValue.text),
+          );
+        },
+        onSelected: (value) => _serverController.text = value,
+        fieldViewBuilder:
+            (context, textEditingController, focusNode, onSubmitted) {
+          return TextField(
+            controller: textEditingController,
+            focusNode: focusNode,
+            decoration: const InputDecoration(
+              labelText: '服务器地址',
+              hintText: 'http://192.168.1.100:8989',
+              prefixIcon: Icon(Icons.dns_outlined),
+            ),
+            onSubmitted: (_) => onSubmitted(),
+          );
+        },
+      ),
+      SizedBox(height: t.s2),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          '需填写完整的服务端地址（含协议与端口），例如 http://192.168.1.100:8989',
+          style: TextStyle(fontSize: 11.5, color: t.fgSubtle),
+        ),
+      ),
+      SizedBox(height: t.s4),
+      PrimaryGradientButton(
+        label: _isLoading ? '连接中…' : '连接服务端',
+        icon: Icons.link_rounded,
+        loading: _isLoading,
+        expand: true,
+        onPressed: _isLoading ? null : _handleConnect,
+      ),
+    ];
+  }
+
+  /// 步骤 2a：普通登录（已存在管理员时）
+  List<Widget> _buildLoginStep(AppTokens t) {
+    return [
+      TextField(
+        controller: _usernameController,
+        decoration: const InputDecoration(
+          labelText: '用户名',
+          prefixIcon: Icon(Icons.person_outline),
+        ),
+      ),
+      SizedBox(height: t.s3),
+      TextField(
+        controller: _passwordController,
+        obscureText: true,
+        decoration: const InputDecoration(
+          labelText: '密码',
+          prefixIcon: Icon(Icons.lock_outline),
+        ),
+      ),
+      SizedBox(height: t.s3),
+      _buildBackToConnect(t),
+      SizedBox(height: t.s3),
+      PrimaryGradientButton(
+        label: _isLoading ? '登录中…' : '登录',
+        icon: Icons.login_rounded,
+        loading: _isLoading,
+        expand: true,
+        onPressed: _isLoading ? null : _handleLogin,
+      ),
+    ];
+  }
+
+  /// 步骤 2b：首次创建管理员（仅在服务端 `admin-exists=false` 时进入）
+  List<Widget> _buildInitAdminStep(AppTokens t) {
+    return [
+      Container(
+        width: double.infinity,
+        padding: EdgeInsets.all(t.s3),
+        decoration: BoxDecoration(
+          color: AppTokens.warning500.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(t.rMd),
+          border: Border.all(
+            color: AppTokens.warning500.withValues(alpha: 0.28),
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(
+              Icons.warning_amber_rounded,
+              size: 18,
+              color: AppTokens.warning500,
+            ),
+            SizedBox(width: t.s2),
+            Expanded(
+              child: Text(
+                '系统尚未配置管理员，请创建管理员账号。完成后即可正常登录。',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.5,
+                  color: t.fgDefault,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      SizedBox(height: t.s4),
+      TextField(
+        controller: _usernameController,
+        decoration: const InputDecoration(
+          labelText: '用户名',
+          prefixIcon: Icon(Icons.person_outline),
+        ),
+      ),
+      SizedBox(height: t.s3),
+      TextField(
+        controller: _passwordController,
+        obscureText: true,
+        decoration: const InputDecoration(
+          labelText: '密码',
+          prefixIcon: Icon(Icons.lock_outline),
+        ),
+      ),
+      SizedBox(height: t.s3),
+      TextField(
+        controller: _confirmPasswordController,
+        obscureText: true,
+        decoration: const InputDecoration(
+          labelText: '确认密码',
+          prefixIcon: Icon(Icons.lock_outline),
+        ),
+      ),
+      SizedBox(height: t.s3),
+      TextField(
+        controller: _bootstrapController,
+        obscureText: true,
+        decoration: const InputDecoration(
+          labelText: '引导口令',
+          hintText: '粘贴服务端生成的一次性口令',
+          prefixIcon: Icon(Icons.key_outlined),
+        ),
+      ),
+      SizedBox(height: t.s2),
+      Container(
+        width: double.infinity,
+        padding: EdgeInsets.all(t.s3),
+        decoration: BoxDecoration(
+          color: t.bgSunken,
+          borderRadius: BorderRadius.circular(t.rMd),
+          border: Border.all(color: t.borderDefault),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '引导口令怎么填',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: t.fgDefault,
+              ),
+            ),
+            SizedBox(height: t.s1),
+            Text(
+              '· 仅首次创建管理员时需要，创建成功后立即失效；普通登录不用填。\n'
+              '· 在哪里找：服务端启动日志会打印口令文件的完整路径。本地部署是 '
+              'jflove-db/init-admin-token.txt，Docker 部署是挂载卷里的 '
+              '/data/init-admin-token.txt。\n'
+              '· 若部署时设置了 JFLOVE_INIT_ADMIN_TOKEN 环境变量，则直接填它的值。\n'
+              '· 打开文件复制整行内容（去掉首尾空白）粘贴到上面的输入框。',
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.6,
+                color: t.fgMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+      SizedBox(height: t.s3),
+      _buildBackToConnect(t),
+      SizedBox(height: t.s3),
+      PrimaryGradientButton(
+        label: _isLoading ? '创建中…' : '创建管理员并登录',
+        icon: Icons.person_add_alt_1_rounded,
+        loading: _isLoading,
+        expand: true,
+        onPressed: _isLoading ? null : _handleInitAdmin,
+      ),
+    ];
+  }
+
+  /// 两步验证：输入验证码
+  List<Widget> _buildTotpVerifyStep(AppTokens t) {
+    return [
+      Text(
+        '该账号已启用两步验证，请输入认证器 App 中显示的 6 位验证码。',
+        style: TextStyle(fontSize: 13, color: t.fgMuted),
+      ),
+      SizedBox(height: t.s3),
+      TextField(
+        controller: _totpController,
+        keyboardType: TextInputType.number,
+        autofocus: true,
+        maxLength: 9,
+        decoration: const InputDecoration(
+          labelText: '验证码',
+          prefixIcon: Icon(Icons.pin_outlined),
+          counterText: '',
+        ),
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          '手机丢失时可用恢复码（格式 XXXX-XXXX）',
+          style: TextStyle(fontSize: 11, color: t.fgSubtle),
+        ),
+      ),
+      SizedBox(height: t.s3),
+      PrimaryGradientButton(
+        label: _isLoading ? '验证中…' : '验证并登录',
+        icon: Icons.verified_user_outlined,
+        loading: _isLoading,
+        expand: true,
+        onPressed: _isLoading ? null : _handleTotpVerify,
+      ),
+      SizedBox(height: t.s2),
+      TextButton(
+        onPressed: _isLoading ? null : _backToConnect,
+        child: const Text('返回重新登录'),
+      ),
+    ];
+  }
+
+  /// 首次配置 TOTP：显示密钥 + 二维码引导
+  List<Widget> _buildTotpSetupStep(AppTokens t) {
+    return [
+      Text(
+        '管理员要求启用两步验证。请用认证器 App 扫描下方二维码，或手动输入密钥。',
+        style: TextStyle(fontSize: 13, color: t.fgMuted),
+      ),
+      SizedBox(height: t.s3),
+      if (_totpUri.isNotEmpty)
+        Center(
+          child: Container(
+            padding: EdgeInsets.all(t.s2),
+            color: Colors.white,
+            child: QrImageView(
+              data: _totpUri,
+              size: 168,
+              backgroundColor: Colors.white,
+            ),
+          ),
+        ),
+      SizedBox(height: t.s3),
+      Container(
+        width: double.infinity,
+        padding: EdgeInsets.all(t.s2),
+        decoration: BoxDecoration(
+          color: t.bgSunken,
+          borderRadius: BorderRadius.circular(t.rMd),
+          border: Border.all(color: t.borderDefault),
+        ),
+        child: SelectableText(
+          _totpSecret,
+          style: TextStyle(
+            fontSize: 12,
+            letterSpacing: 1.2,
+            color: t.fgDefault,
+          ),
+        ),
+      ),
+      SizedBox(height: t.s3),
+      TextField(
+        controller: _totpController,
+        keyboardType: TextInputType.number,
+        maxLength: 6,
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: '认证器显示的 6 位验证码',
+          prefixIcon: Icon(Icons.pin_outlined),
+          counterText: '',
+        ),
+      ),
+      SizedBox(height: t.s3),
+      PrimaryGradientButton(
+        label: _isLoading ? '配置中…' : '完成配置',
+        icon: Icons.verified_user_outlined,
+        loading: _isLoading,
+        expand: true,
+        onPressed: _isLoading ? null : _handleTotpSetup,
+      ),
+    ];
+  }
+
+  /// 恢复码展示（**只此一次**，必须让用户确认已保存）
+  List<Widget> _buildRecoveryStep(AppTokens t) {
+    return [
+      Container(
+        padding: EdgeInsets.all(t.s3),
+        decoration: BoxDecoration(
+          color: AppTokens.warning500.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(t.rMd),
+          border: Border.all(
+            color: AppTokens.warning500.withValues(alpha: 0.35),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '请立即保存以下恢复码',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: t.fgDefault,
+              ),
+            ),
+            SizedBox(height: t.s1),
+            Text(
+              '手机丢失且无法接收验证码时可用。'
+              '每个只能使用一次，离开此页后无法再次查看。',
+              style: TextStyle(fontSize: 12, color: t.fgMuted),
+            ),
+          ],
+        ),
+      ),
+      SizedBox(height: t.s3),
+      Container(
+        width: double.infinity,
+        padding: EdgeInsets.all(t.s3),
+        decoration: BoxDecoration(
+          color: t.bgSunken,
+          borderRadius: BorderRadius.circular(t.rMd),
+          border: Border.all(color: t.borderDefault),
+        ),
+        child: Wrap(
+          spacing: t.s4,
+          runSpacing: t.s2,
+          children: _recoveryCodes
+              .map(
+                (c) => SelectableText(
+                  c,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontFamily: 'monospace',
+                    color: t.fgDefault,
+                  ),
+                ),
+              )
+              .toList(),
+        ),
+      ),
+      SizedBox(height: t.s4),
+      PrimaryGradientButton(
+        label: '我已保存，进入系统',
+        icon: Icons.verified_user_outlined,
+        expand: true,
+        onPressed: _isLoading ? null : _finishSetup,
+      ),
+    ];
+  }
+
+  /// 「返回」链接：回到填写服务器地址步骤
+  Widget _buildBackToConnect(AppTokens t) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: _isLoading ? null : _backToConnect,
+        icon: const Icon(Icons.arrow_back_rounded, size: 16),
+        label: const Text('更换服务器'),
+      ),
+    );
+  }
+
+  void _backToConnect() {
+    setState(() {
+      _step = 'connect';
+      _errorMsg = null;
+    });
   }
 
   /// 归一化服务器地址（v1.10.26，P5）
@@ -444,11 +623,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     return 'http://${v.replaceFirst(RegExp(r'^/+'), '')}';
   }
 
-  Future<void> _handleLogin() async {
+  /// 步骤 1：连接服务端（密钥交换 + 探测管理员是否存在）
+  Future<void> _handleConnect() async {
     final serverUrl = normalizeServerUrl(_serverController.text);
-    final username = _usernameController.text.trim();
-    final password = _passwordController.text;
-
     if (serverUrl.isEmpty) {
       setState(() => _errorMsg = '请输入服务器地址');
       return;
@@ -456,10 +633,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     // 把归一化结果回写，让用户看到实际用于连接的地址（避免"我明明填了"的困惑）
     if (_serverController.text != serverUrl) {
       _serverController.text = serverUrl;
-    }
-    if (username.isEmpty || password.isEmpty) {
-      setState(() => _errorMsg = '请输入用户名和密码');
-      return;
     }
 
     setState(() {
@@ -470,56 +643,115 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     try {
       final session = ref.read(sessionManagerProvider);
       session.serverUrl = serverUrl;
-
       final authService = ref.read(authServiceProvider);
 
       // 1. 密钥交换
       await authService.keyExchange();
 
-      // 2. 检查管理员是否存在
+      // 2. 检查管理员是否存在 → 决定进入普通登录还是首次创建管理员
       final exists = await authService.adminExists();
-
-      if (!exists) {
-        // 首次使用，注册管理员（v1.11.4：必须带服务端一次性引导口令）
-        final bootstrap = _bootstrapController.text.trim();
-        if (bootstrap.isEmpty) {
-          setState(() => _errorMsg = '首次初始化管理员需填写服务端引导口令');
-          return;
-        }
-        await authService.registerAdmin(username, password, bootstrap);
+      if (mounted) {
+        setState(() => _step = exists ? 'login' : 'init-admin');
       }
-
-      // 3. 登录（带 TTL）
-      //
-      // v1.11.0 认证体系 v2.0：登录可能是**两步的**。
-      // 返回 LoginStep 表示需要继续（验证码 / 首次配置），此时**不能**跳转。
-      final result = await authService.login(username, password);
-
-      if (result is LoginStep) {
-        if (mounted) {
-          setState(() {
-            _challengeToken = result.challengeToken;
-            _totpSecret = result.secretBase32;
-            _totpUri = result.provisioningUri;
-            _loginStep = result.needsSetup ? 'totp-setup' : 'totp-verify';
-            _totpController.clear();
-          });
-        }
-        return;  // 停在 TOTP 步骤，不跳转
-      }
-
-      // 4. 保存服务器地址到历史
-      final historyService = ServerHistoryService(session);
-      await historyService.addServer(serverUrl);
-
-      if (mounted) context.go('/');
     } catch (e) {
-      setState(
-        () => _errorMsg = e.toString().replaceAll(RegExp(r'^Exception: '), ''),
-      );
+      if (mounted) {
+        setState(
+          () => _errorMsg = e.toString().replaceAll(RegExp(r'^Exception: '), ''),
+        );
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  /// 步骤 2a：普通登录（用户名 + 密码）
+  Future<void> _handleLogin() async {
+    final username = _usernameController.text.trim();
+    final password = _passwordController.text;
+    if (username.isEmpty || password.isEmpty) {
+      setState(() => _errorMsg = '请输入用户名和密码');
+      return;
+    }
+    setState(() {
+      _isLoading = true;
+      _errorMsg = null;
+    });
+    try {
+      final session = ref.read(sessionManagerProvider);
+      final authService = ref.read(authServiceProvider);
+      final result = await authService.login(username, password);
+      await _afterLoginResult(result, session);
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => _errorMsg = e.toString().replaceAll(RegExp(r'^Exception: '), ''),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  /// 步骤 2b：首次创建管理员（仅服务端无管理员时进入；必须带一次性引导口令）
+  Future<void> _handleInitAdmin() async {
+    final username = _usernameController.text.trim();
+    final password = _passwordController.text;
+    if (username.isEmpty || password.isEmpty) {
+      setState(() => _errorMsg = '请填写用户名和密码');
+      return;
+    }
+    if (password != _confirmPasswordController.text) {
+      setState(() => _errorMsg = '两次输入的密码不一致');
+      return;
+    }
+    final bootstrap = _bootstrapController.text.trim();
+    if (bootstrap.isEmpty) {
+      setState(
+        () => _errorMsg =
+            '请填写引导口令：服务端启动日志会打印口令文件路径'
+            '（本地 jflove-db/init-admin-token.txt，Docker 为 /data/init-admin-token.txt），'
+            '也可用部署时设置的 JFLOVE_INIT_ADMIN_TOKEN',
+      );
+      return;
+    }
+    setState(() {
+      _isLoading = true;
+      _errorMsg = null;
+    });
+    try {
+      final session = ref.read(sessionManagerProvider);
+      final authService = ref.read(authServiceProvider);
+      await authService.registerAdmin(username, password, bootstrap);
+      // 创建成功后自动登录
+      final result = await authService.login(username, password);
+      await _afterLoginResult(result, session);
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => _errorMsg = e.toString().replaceAll(RegExp(r'^Exception: '), ''),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  /// 登录/创建管理员后的统一处理：TOTP 中间态 → 切步骤；否则记历史并进入系统。
+  Future<void> _afterLoginResult(Object result, SessionManager session) async {
+    if (!mounted) return;
+    if (result is LoginStep) {
+      setState(() {
+        _challengeToken = result.challengeToken;
+        _totpSecret = result.secretBase32;
+        _totpUri = result.provisioningUri;
+        _step = result.needsSetup ? 'totp-setup' : 'totp-verify';
+        _totpController.clear();
+      });
+      return;
+    }
+    final historyService = ServerHistoryService(session);
+    await historyService.addServer(session.serverUrl);
+    if (mounted) context.go('/');
   }
 
   /// 登录第二步：提交 TOTP 验证码。
@@ -529,12 +761,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       setState(() => _errorMsg = '请输入验证码');
       return;
     }
-    setState(() { _isLoading = true; _errorMsg = null; });
+    setState(() {
+      _isLoading = true;
+      _errorMsg = null;
+    });
     try {
       final authService = ref.read(authServiceProvider);
-      await authService.verifyTotp(
-        challengeToken: _challengeToken, code: code,
-      );
+      await authService.verifyTotp(challengeToken: _challengeToken, code: code);
       final session = ref.read(sessionManagerProvider);
       final historyService = ServerHistoryService(session);
       await historyService.addServer(session.serverUrl);
@@ -557,15 +790,22 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       setState(() => _errorMsg = '请输入认证器上显示的验证码');
       return;
     }
-    setState(() { _isLoading = true; _errorMsg = null; });
+    setState(() {
+      _isLoading = true;
+      _errorMsg = null;
+    });
     try {
       final authService = ref.read(authServiceProvider);
       final (_, codes) = await authService.confirmTotpSetup(
-        challengeToken: _challengeToken, code: code,
+        challengeToken: _challengeToken,
+        code: code,
       );
       // 恢复码只此一次，必须先展示给用户保存 —— 不立即跳转
       if (mounted) {
-        setState(() { _recoveryCodes = codes; _loginStep = 'recovery-show'; });
+        setState(() {
+          _recoveryCodes = codes;
+          _step = 'recovery-show';
+        });
       }
     } catch (e) {
       setState(() {
@@ -588,8 +828,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   @override
   void dispose() {
     _serverController.dispose();
+    _serverFocusNode.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
     _bootstrapController.dispose();
     _totpController.dispose();
     super.dispose();

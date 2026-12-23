@@ -199,7 +199,9 @@ async def init_admin(
             raise ValueError("管理员账号已存在")
         if not verify_init_admin_token(bootstrap_token):
             raise PermissionError(
-                "初始化管理员需要一次性引导口令（见服务端启动日志或 jflove-db/init-admin-token.txt）"
+                "初始化管理员需要一次性引导口令（见服务端启动日志打印的口令文件："
+                "本地部署 jflove-db/init-admin-token.txt，Docker 部署 /data/init-admin-token.txt；"
+                "或部署时设置的 JFLOVE_INIT_ADMIN_TOKEN）"
             )
         # 密码策略校验（不合规抛 ValueError，消息可直接展示）
         from src.utils.password_policy import validate_password
