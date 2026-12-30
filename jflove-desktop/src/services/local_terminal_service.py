@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import signal
 import shutil
 import sqlite3
 import struct
@@ -30,6 +31,9 @@ _DB_PATH = os.path.join(LOCAL_STORAGE_DIR, "jflove-local.db")
 
 #: 输出块大小
 READ_CHUNK = 4096
+
+#: 被控端 PTY 启动前排队输入的上限（字节）：超出丢弃最旧数据，防大粘贴无限占内存
+PENDING_INPUT_LIMIT = 64 * 1024
 
 #: 默认终端类型。宿主进程（GUI 会话）的 TERM 常常是 `dumb`，
 #: 原样传给 shell 会让 vim/htop/dsh 这类全屏程序退化成无色、甚至禁用交互能力。
@@ -332,6 +336,15 @@ class LocalSession:
         self.on_output = on_output
         self.on_status = on_status
         self._closed = False
+        #: `closed` 状态只上报一次（close() 与读循环退出都可能触发）
+        self._closed_notified = False
+        #: 保护 open/close/write 并发边界（RLock：同线程回调可重入）
+        self._io_lock = threading.RLock()
+        #: 输入写入序号锁：保证“启动前排队 → open 后补写 → 后续输入”顺序不交错
+        self._write_lock = threading.Lock()
+        #: 是否已完成 PTY 启动（未启动前输入的字节先排队，避免被控端早到按键被吞）
+        self._opened = False
+        self._pending_input = bytearray()
         self._fd: int | None = None
         self._proc: subprocess.Popen[bytes] | None = None
         self._pty: Any = None
@@ -345,75 +358,181 @@ class LocalSession:
             self.profile.get("args") or "",
             self.profile.get("cwd") or "",
         )
-        if os.name == "nt":
-            self._open_windows()
-        else:
-            self._open_posix()
-        self._status("ready", 0, "已打开")
-        self._reader = threading.Thread(
-            target=self._read_loop, name="local-term-reader", daemon=True
-        )
-        self._reader.start()
+        with self._io_lock:
+            # 启动线程尚未跑起来就被关闭（被控端会话快速结束）：不要再起 shell
+            if self._closed:
+                return
+            if os.name == "nt":
+                self._open_windows()
+            else:
+                self._open_posix()
+            self._opened = True
+            # 先启动读线程：补写大量排队输入时 shell 的回显/输出必须有人读，
+            # 否则 PTY 缓冲填满会把写入阻塞住（并卡住 close 的 _io_lock）
+            self._reader = threading.Thread(
+                target=self._read_loop, name="local-term-reader", daemon=True
+            )
+            self._reader.start()
+            if not self._closed:
+                # ready 在锁内发出：与 close() 的 closed 互斥，避免 closed 后又发 ready
+                self._status("ready", 0, "已打开")
+        self._flush_pending_input()
         init_command = str(self.profile.get("init_command") or "").strip()
         if init_command:
             self.write((init_command + "\n").encode("utf-8"))
 
     def close(self) -> None:
         """关闭本地 shell"""
-        if self._closed:
+        with self._io_lock:
+            if self._closed:
+                return
+            self._closed = True
+            # 先结束子进程（POSIX 结束整个进程组；交互式 bash 不响应 SIGTERM，需要 SIGHUP/SIGKILL）
+            proc = self._proc
+            pty = self._pty
+            fd = self._fd
+            self._pty = None
+            self._fd = None
+            if proc is not None:
+                self._terminate_proc(proc)
+            try:
+                if pty is not None:
+                    # pywinpty 3.x 的 PTY 没有统一 close 契约：按可用方法尽力终止
+                    for name in ("cancel_io", "terminate", "close"):
+                        fn = getattr(pty, name, None)
+                        if callable(fn):
+                            try:
+                                fn()
+                            except Exception:  # noqa: BLE001
+                                pass
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                if fd is not None:
+                    os.close(fd)
+            except OSError:
+                pass
+            reader = self._reader
+        # 回收子进程，避免遗留僵尸（<defunct>）
+        if proc is not None:
+            try:
+                proc.wait(timeout=1.0)
+            except Exception:  # noqa: BLE001
+                pass
+        if reader is not None and reader is not threading.current_thread():
+            reader.join(timeout=1.0)
+        self._notify_closed(0, "已关闭")
+
+    @staticmethod
+    def _terminate_proc(proc: subprocess.Popen[bytes]) -> None:
+        """终止子进程并等待回收（POSIX 结束整个进程组）"""
+        if os.name != "nt":
+            try:
+                os.killpg(proc.pid, signal.SIGHUP)
+            except (ProcessLookupError, PermissionError, OSError):
+                try:
+                    proc.terminate()
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                proc.wait(timeout=1.0)
+                return
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                try:
+                    proc.kill()
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                proc.wait(timeout=1.0)
+            except Exception:  # noqa: BLE001
+                pass
             return
-        self._closed = True
         try:
-            if self._pty is not None:
-                self._pty.close()
+            proc.terminate()
         except Exception:  # noqa: BLE001
             pass
         try:
-            if self._fd is not None:
-                os.close(self._fd)
-        except OSError:
+            proc.wait(timeout=1.0)
+            return
+        except Exception:  # noqa: BLE001
             pass
-        if self._proc is not None:
-            try:
-                self._proc.terminate()
-            except Exception:  # noqa: BLE001
-                pass
-        self._status("closed", 0, "已关闭")
+        try:
+            proc.kill()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            proc.wait(timeout=1.0)
+        except Exception:  # noqa: BLE001
+            pass
 
     def write(self, data: bytes) -> None:
         """写入输入"""
-        if self._closed:
+        if not data:
             return
+        with self._write_lock:
+            with self._io_lock:
+                if self._closed:
+                    return
+                if not self._opened:
+                    # PTY 尚未就绪（被控端由远程 open 触发后台启动）：先排队，open() 后补写
+                    self._pending_input.extend(data)
+                    if len(self._pending_input) > PENDING_INPUT_LIMIT:
+                        del self._pending_input[: len(self._pending_input) - PENDING_INPUT_LIMIT]
+                    return
+                pty = self._pty
+                fd = self._fd
+            self._write_target(data, pty, fd)
+
+    def _flush_pending_input(self) -> None:
+        """把启动前排队的输入补写进 PTY（持写入锁保序；不持 `_io_lock`，关闭可随时中断）"""
+        with self._write_lock:
+            with self._io_lock:
+                if self._closed or not self._pending_input:
+                    return
+                pending = bytes(self._pending_input)
+                self._pending_input.clear()
+                pty = self._pty
+                fd = self._fd
+            self._write_target(pending, pty, fd)
+
+    @staticmethod
+    def _write_target(data: bytes, pty: Any, fd: int | None) -> None:
+        """真正写入指定 PTY/fd（异常只记 debug，不炸会话）"""
         try:
-            if self._pty is not None:
-                self._pty.write(data.decode("utf-8", "replace"))
-            elif self._fd is not None:
-                os.write(self._fd, data)
+            if pty is not None:
+                pty.write(data.decode("utf-8", "replace"))
+            elif fd is not None:
+                os.write(fd, data)
         except Exception as exc:  # noqa: BLE001
             logger.debug("写入本机终端失败：%s", exc)
 
     def resize(self, cols: int, rows: int) -> None:
         """调整 PTY 尺寸"""
-        self.cols, self.rows = max(1, int(cols)), max(1, int(rows))
-        if self._pty is not None:
+        with self._io_lock:
+            self.cols, self.rows = max(1, int(cols)), max(1, int(rows))
+            if self._pty is not None:
+                try:
+                    self._pty.set_size(self.cols, self.rows)
+                except Exception:  # noqa: BLE001
+                    pass
+                return
+            if self._fd is None:
+                return
             try:
-                self._pty.set_size(self.cols, self.rows)
-            except Exception:  # noqa: BLE001
-                pass
-            return
-        if self._fd is None:
-            return
-        try:
-            import fcntl
-            import termios
+                import fcntl
+                import termios
 
-            fcntl.ioctl(
-                self._fd,
-                termios.TIOCSWINSZ,
-                struct.pack("HHHH", self.rows, self.cols, 0, 0),
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("调整本机 PTY 尺寸失败：%s", exc)
+                fcntl.ioctl(
+                    self._fd,
+                    termios.TIOCSWINSZ,
+                    struct.pack("HHHH", self.rows, self.cols, 0, 0),
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("调整本机 PTY 尺寸失败：%s", exc)
 
     def nudge_redraw(self) -> None:
         """
@@ -443,6 +562,14 @@ class LocalSession:
             self.on_status(phase, index, message)
         except Exception:  # noqa: BLE001
             pass
+
+    def _notify_closed(self, code: int, message: str) -> None:
+        """`closed` 状态只上报一次（close() 与读循环退出不重复发帧）"""
+        with self._io_lock:
+            if self._closed_notified:
+                return
+            self._closed_notified = True
+            self._status("closed", code, message)
 
     def _env_extra(self) -> dict[str, str]:
         """解析 profile 里的自定义环境变量（坏配置按"无自定义"处理）"""
@@ -598,21 +725,34 @@ class LocalSession:
     def _read_loop(self) -> None:
         while not self._closed:
             try:
-                if self._pty is not None:
-                    chunk = self._pty.read()
+                pty = self._pty
+                if pty is not None:
+                    chunk = pty.read()
                     # pywinpty 在暂无数据时会返回空串，**不等于 EOF**；
                     # 旧实现直接 break 会让会话立刻"关闭"→ 前端反复重开，表现为闪屏。
                     if not chunk:
-                        alive = getattr(self._pty, "isalive", lambda: True)()
+                        alive = getattr(pty, "isalive", lambda: True)()
                         if not alive:
                             break
                         time.sleep(0.01)
                         continue
                     data = chunk.encode("utf-8", "replace") if isinstance(chunk, str) else chunk
                 else:
-                    if self._fd is None:
+                    fd = self._fd
+                    if fd is None:
                         break
-                    data = os.read(self._fd, READ_CHUNK)
+                    if os.name != "nt":
+                        import select
+
+                        try:
+                            ready, _, _ = select.select([fd], [], [], 0.2)
+                        except (OSError, ValueError):
+                            break
+                        if self._closed:
+                            break
+                        if not ready:
+                            continue
+                    data = os.read(fd, READ_CHUNK)
             except OSError:
                 break
             except Exception as exc:  # noqa: BLE001
@@ -629,4 +769,4 @@ class LocalSession:
             code = 0
             if self._proc is not None:
                 code = self._proc.poll() or 0
-            self._status("closed", int(code), "本机终端已退出")
+            self._notify_closed(int(code), "本机终端已退出")

@@ -30,6 +30,16 @@ from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
+#: 等待控制端 WS 就绪的超时（秒）：点击在线设备时连接可能正在重连，不能立刻报「未就绪」；
+#: 覆盖一次 4400 顶号退避（5s→10s + 最多 1s 抖动）后的重连完成
+CONNECT_WAIT_SECONDS = 12.0
+#: 控制端打开请求（open → open_ok/open_err）超时（秒）
+OPEN_TIMEOUT_SECONDS = 20.0
+#: 控制端会话注册前早到帧的缓冲上限（每会话）
+_EARLY_FRAME_LIMIT = 256
+#: 控制端会话注册前早到帧的缓冲会话数上限（超过淘汰最早插入的会话）
+_EARLY_FRAME_MAX_SESSIONS = 64
+
 #: 当前 host 连接对象
 _host_conn: Any = None
 #: 当前 controller 连接对象
@@ -44,11 +54,15 @@ _host_sessions: dict[str, Any] = {}
 _host_session_meta: dict[str, dict] = {}
 #: 控制端本地会话：session_id → {remote_session_id, device_id, ...}
 _controller_sessions: dict[str, dict] = {}
+#: 控制端会话注册前提前到达的帧：remote_session_id → [frame, ...]
+_pending_frames: dict[str, list[dict]] = {}
 
 #: 事件总线回调（由 bridge 注入，向渲染层推送 device.online/devices_changed）
 _publish: Callable[[str, dict], None] | None = None
 
 _lock = threading.RLock()
+#: 连接对象生命周期锁（start/stop 串行，避免并发创建多条同 role 连接）
+_lifecycle_lock = threading.Lock()
 
 
 def set_publisher(fn: Callable[[str, dict], None] | None) -> None:
@@ -77,17 +91,19 @@ def online_devices() -> list[dict]:
 def _host_reset() -> None:
     """清理 host 运行态（测试/停用用）"""
     global _host_conn
-    with _lock:
-        conn = _host_conn
-        _host_conn = None
-        sessions = list(_host_sessions.values())
-        _host_sessions.clear()
-        _host_session_meta.clear()
-    if conn is not None:
-        try:
-            conn.stop()
-        except Exception:  # noqa: BLE001
-            pass
+    with _lifecycle_lock:
+        with _lock:
+            conn = _host_conn
+            _host_conn = None
+            sessions = list(_host_sessions.values())
+            _host_sessions.clear()
+            _host_session_meta.clear()
+        # 与 start_host 同锁域串行，避免 stop 期间又被拉起新连接
+        if conn is not None:
+            try:
+                conn.stop()
+            except Exception:  # noqa: BLE001
+                pass
     for session in sessions:
         try:
             session.close()
@@ -95,15 +111,20 @@ def _host_reset() -> None:
             pass
 
 
-def _on_host_disconnected() -> None:
+def _on_host_disconnected(conn: Any = None) -> None:
     """
     被控端 WS 断开（服务端踢下线 / 网络断）：本机 shell 会话已无人控制，
     必须全部关闭，否则会成为孤儿进程（v1.12.0 审查 M7 延伸）。
     """
+    if conn is not None and _host_conn is not conn:
+        # 已被替换/主动停止的旧连接：不得清空当前连接的会话
+        return
     with _lock:
         sessions = list(_host_sessions.values())
         _host_sessions.clear()
         _host_session_meta.clear()
+    if not sessions:
+        return
     for session in sessions:
         try:
             session.close()
@@ -112,8 +133,10 @@ def _on_host_disconnected() -> None:
     _emit("remote_terminal.host_sessions", {"sessions": []})
 
 
-def _on_host_frame(frame: dict) -> None:
+def _on_host_frame(frame: dict, conn: Any = None) -> None:
     """处理被控端收到的业务帧"""
+    if conn is not None and _host_conn is not conn:
+        return
     ftype = str(frame.get("type") or "")
     session_id = str(frame.get("session_id") or "")
     if ftype == "open":
@@ -243,14 +266,23 @@ def start_host() -> bool:
 
     if not is_remote_terminal_allowed():
         return False
-    with _lock:
-        if _host_conn is not None and _host_conn.is_connected():
+    with _lifecycle_lock:
+        # 严格单例：只要旧连接线程还活着（启动中 / 重连等待中）就复用，
+        # 不能按瞬时 is_connected() 判定，否则会创建多条同 role 连接互相顶号。
+        if _host_conn is not None and _host_conn.is_alive():
             return True
-        conn = RemoteTerminalConnection(
-            "host", on_frame=_on_host_frame, on_disconnected=_on_host_disconnected,
-        )
+        if _host_conn is not None:
+            try:
+                _host_conn.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        conn = RemoteTerminalConnection("host")
+        # 回调绑定连接实例：旧连接迟到的断开/帧事件不得清空新连接的会话
+        conn.on_frame = lambda frame, _c=conn: _on_host_frame(frame, _c)
+        conn.on_disconnected = lambda _c=conn: _on_host_disconnected(_c)
         _host_conn = conn
-    conn.start()
+        # 启动也必须在生命周期锁内完成，避免并发调用在 start 前看到 is_alive=False 重复创建
+        conn.start()
     return True
 
 
@@ -275,9 +307,11 @@ def stop_host(*, notify_server: bool = True) -> None:
 # ── 控制端（controller） ──────────────────────────────
 
 
-def _on_controller_frame(frame: dict) -> None:
+def _on_controller_frame(frame: dict, conn: Any = None) -> None:
     """处理控制端收到的业务帧"""
     global _online_devices
+    if conn is not None and _controller_conn is not conn:
+        return
     ftype = str(frame.get("type") or "")
     if ftype == "devices":
         with _lock:
@@ -292,6 +326,13 @@ def _on_controller_frame(frame: dict) -> None:
             pending["ok"] = True
             pending["session_id"] = str(frame.get("session_id") or "")
             pending["event"].set()
+        else:
+            # 超时后才到的 open_ok：会话已无人认领，通知服务端清理远端会话
+            session_id = str(frame.get("session_id") or "")
+            with _lock:
+                known = session_id in _controller_sessions
+            if session_id and not known:
+                _send_controller_close(session_id)
         return
     if ftype == "open_err":
         request_id = str(frame.get("request_id") or "")
@@ -305,20 +346,52 @@ def _on_controller_frame(frame: dict) -> None:
     session_id = str(frame.get("session_id") or "")
     if not session_id:
         return
-    info = _controller_sessions.get(session_id)
-    if info is None:
-        return
+    with _lock:
+        info = _controller_sessions.get(session_id)
+        flushing = info is not None and info.get("flushing")
+        if info is None or flushing:
+            # 会话映射尚未注册（open_ok 先到、本地会话后建）：先缓冲，注册后补放，
+            # 避免被控端首屏输出/ready/error 帧被丢弃；补放期间新帧同样排队保证顺序。
+            if ftype in ("data", "status", "error", "close"):
+                buf = _pending_frames.get(session_id)
+                if buf is None:
+                    if len(_pending_frames) >= _EARLY_FRAME_MAX_SESSIONS:
+                        _pending_frames.pop(next(iter(_pending_frames)), None)
+                    buf = _pending_frames[session_id] = []
+                if len(buf) < _EARLY_FRAME_LIMIT:
+                    buf.append(dict(frame))
+            return
+    _apply_controller_frame(session_id, info, frame)
+
+
+def _apply_controller_frame(session_id: str, info: dict, frame: dict) -> None:
+    """把一帧控制端业务帧应用到已注册的本地会话"""
+    ftype = str(frame.get("type") or "")
     if ftype == "data":
         raw = base64.b64decode(str(frame.get("b64") or ""))
         host = info.get("host")
         local_sid = info.get("local_session_id")
         if raw and host is not None and local_sid:
+            with _lock:
+                if _controller_sessions.get(session_id) is not info:
+                    return
             host.feed(local_sid, raw)
     elif ftype == "status":
         local_sid = info.get("local_session_id")
         phase = str(frame.get("phase") or "")
         msg = str(frame.get("message") or "")
-        if local_sid and phase in ("closed", "failed"):
+        if not local_sid:
+            return
+        if phase == "ready":
+            with _lock:
+                if _controller_sessions.get(session_id) is not info:
+                    return
+                # 被控端 PTY/shell 真正就绪：此时才让渲染层把标签置为「已连接」；
+                # 持锁 emit 避免与断连清理交错出「session_failed 之后又 ready」
+                _emit("local_term.session_ready", {
+                    "session_id": local_sid, "message": msg or "已连接",
+                })
+        elif phase in ("closed", "failed"):
             _end_controller_session(session_id, local_sid, phase, msg)
     elif ftype == "error":
         local_sid = info.get("local_session_id")
@@ -348,6 +421,13 @@ def _notify_controller_close(remote_session_id: str) -> None:
         conn.send({"type": "close", "session_id": remote_session_id})
 
 
+def _send_controller_close(remote_session_id: str) -> None:
+    """直接向服务端发 close（无本地会话映射时用：超时后的迟到 open_ok 清理）"""
+    conn = _controller_conn
+    if conn is not None:
+        conn.send({"type": "close", "session_id": remote_session_id})
+
+
 def _end_controller_session(
     remote_session_id: str, local_session_id: str, phase: str, message: str,
 ) -> None:
@@ -359,7 +439,8 @@ def _end_controller_session(
       2. 渲染层按阶段收尾：closed → 关标签；failed → 标签标「已断开」；
       3. 清理 `_controller_sessions` 并通知服务端（让中继 pop 会话 + 写审计 ended_at）。
     """
-    info = _controller_sessions.get(remote_session_id)
+    with _lock:
+        info = _controller_sessions.get(remote_session_id)
     if info is None:
         return
     host = info.get("host")
@@ -386,27 +467,90 @@ def start_controller() -> None:
     global _controller_conn
     from src.utils.remote_terminal_ws import RemoteTerminalConnection
 
-    with _lock:
-        if _controller_conn is not None and _controller_conn.is_connected():
+    with _lifecycle_lock:
+        if _controller_conn is not None and _controller_conn.is_alive():
             return
-        conn = RemoteTerminalConnection("controller", on_frame=_on_controller_frame)
+        if _controller_conn is not None:
+            try:
+                _controller_conn.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        conn = RemoteTerminalConnection("controller")
+        conn.on_frame = lambda frame, _c=conn: _on_controller_frame(frame, _c)
+        conn.on_disconnected = lambda _c=conn: _on_controller_disconnected(_c)
         _controller_conn = conn
-    conn.start()
+        # 启动在锁内完成，避免并发调用在 start 前看到 is_alive=False 重复创建
+        conn.start()
+
+
+def wait_controller_connected(timeout: float = CONNECT_WAIT_SECONDS) -> bool:
+    """等待控制端连接就绪（带超时）；连接可能在重连等待期，不能瞬时判定"""
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    while True:
+        conn = _controller_conn
+        if conn is not None and conn.is_connected():
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+
+
+def _fail_pending_opens(message: str) -> None:
+    """让所有等待 open_ok 的打开请求立即失败（断连 / 停止控制端时调用）"""
+    with _lock:
+        pending_list = list(_pending_opens.values())
+        _pending_opens.clear()
+    for pending in pending_list:
+        pending["ok"] = False
+        pending["error"] = message
+        pending["event"].set()
+
+
+def _on_controller_disconnected(conn: Any = None) -> None:
+    """控制端 WS 断开：未完成打开立即失败、已打开远端标签标记断开（不留假「已连接」）"""
+    if conn is not None and _controller_conn is not conn:
+        return
+    with _lock:
+        sessions = list(_controller_sessions.items())
+        _controller_sessions.clear()
+        _pending_frames.clear()
+    _fail_pending_opens("远程终端连接已断开")
+    for _remote_sid, info in sessions:
+        host = info.get("host")
+        local_sid = str(info.get("local_session_id") or "")
+        if not local_sid:
+            continue
+        if host is not None:
+            try:
+                host.notify_status(local_sid, "failed", "远程终端连接已断开")
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                host.close_session(local_sid)
+            except Exception:  # noqa: BLE001
+                pass
+        _emit("local_term.session_failed", {
+            "session_id": local_sid, "message": "远程终端连接已断开",
+        })
 
 
 def stop_controller() -> None:
     """停止控制端连接并清理控制端会话"""
     global _controller_conn
-    with _lock:
-        conn = _controller_conn
-        _controller_conn = None
-        sessions = list(_controller_sessions.values())
-        _controller_sessions.clear()
-    if conn is not None:
-        try:
-            conn.stop()
-        except Exception:  # noqa: BLE001
-            pass
+    with _lifecycle_lock:
+        with _lock:
+            conn = _controller_conn
+            _controller_conn = None
+            sessions = list(_controller_sessions.values())
+            _controller_sessions.clear()
+            _pending_frames.clear()
+        if conn is not None:
+            try:
+                conn.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        # 与 start_controller/open_device_terminal 同锁域：只让停止前的在途请求失败
+        _fail_pending_opens("远程终端已停止")
     for info in sessions:
         host = info.get("host")
         local_sid = info.get("local_session_id")
@@ -437,9 +581,13 @@ def open_device_terminal(
     :param rows: 初始行数
     :returns: `{session_id, port, token}`（session_id 是本地会话 ID）
     """
+    # 连接可能处于启动/重连窗口：复用同一连接对象并等待就绪，禁止因这次点击新建连接
+    start_controller()
+    if not wait_controller_connected(CONNECT_WAIT_SECONDS):
+        raise RuntimeError("远程终端连接尚未就绪，请稍后重试")
     conn = _controller_conn
     if conn is None or not conn.is_connected():
-        raise RuntimeError("远程终端连接尚未就绪")
+        raise RuntimeError("远程终端连接尚未就绪，请稍后重试")
     request_id = uuid.uuid4().hex
     event = threading.Event()
     pending = {"event": event, "ok": False, "session_id": "", "error": ""}
@@ -453,7 +601,7 @@ def open_device_terminal(
         with _lock:
             _pending_opens.pop(request_id, None)
         raise RuntimeError("发送打开请求失败")
-    if not event.wait(timeout=20):
+    if not event.wait(timeout=OPEN_TIMEOUT_SECONDS):
         with _lock:
             _pending_opens.pop(request_id, None)
         raise TimeoutError("打开远程终端超时")
@@ -495,12 +643,33 @@ def open_device_terminal(
 
     session = _RemoteSession(remote_session_id, device_id)
     token = host.register(local_session_id, session)
-    with _lock:
-        _controller_sessions[remote_session_id] = {
-            "host": host,
-            "local_session_id": local_session_id,
-            "device_id": device_id,
-        }
+    try:
+        with _lock:
+            # 注册与断连清理在同一把锁上串行：若本例连接已断开/被替换，
+            # 不能再登记「幽灵会话」（标签会永远停在连接中）
+            if _controller_conn is not conn or not conn.is_connected():
+                raise RuntimeError("远程终端连接已断开")
+            _controller_sessions[remote_session_id] = {
+                "host": host,
+                "local_session_id": local_session_id,
+                "device_id": device_id,
+                "flushing": True,
+            }
+        _flush_early_frames(remote_session_id)
+        with _lock:
+            alive = remote_session_id in _controller_sessions
+        if not alive:
+            # 早到 close 已在补放阶段结束会话（服务端/被控端已关闭）
+            raise RuntimeError("远程终端会话已结束")
+    except Exception:
+        # 清理已注册的会话/缓冲/服务端会话，避免异常早到帧留下幽灵状态
+        _notify_controller_close(remote_session_id)
+        _close_controller_session(remote_session_id)
+        try:
+            host.close_session(local_session_id)
+        except Exception:  # noqa: BLE001
+            pass
+        raise
     return {
         "session_id": local_session_id,
         "remote_session_id": remote_session_id,
@@ -509,10 +678,28 @@ def open_device_terminal(
     }
 
 
+def _flush_early_frames(remote_session_id: str) -> None:
+    """按到达顺序补放会话注册前早到的帧（补放期间新帧继续追加到队列尾部）"""
+    while True:
+        with _lock:
+            info = _controller_sessions.get(remote_session_id)
+            if info is None:
+                _pending_frames.pop(remote_session_id, None)
+                return
+            buf = _pending_frames.get(remote_session_id)
+            if not buf:
+                info["flushing"] = False
+                _pending_frames.pop(remote_session_id, None)
+                return
+            frame = buf.pop(0)
+        _apply_controller_frame(remote_session_id, info, frame)
+
+
 def _close_controller_session(remote_session_id: str) -> None:
     """清理一个控制端会话"""
     with _lock:
         info = _controller_sessions.pop(remote_session_id, None)
+        _pending_frames.pop(remote_session_id, None)
     if info is None:
         return
     host = info.get("host")
@@ -556,4 +743,5 @@ def reset_for_tests() -> None:
         _online_devices = []
         _pending_opens.clear()
         _controller_sessions.clear()
+        _pending_frames.clear()
         _host_sessions.clear()

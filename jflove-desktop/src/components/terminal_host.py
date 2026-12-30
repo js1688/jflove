@@ -44,6 +44,9 @@ logger = get_logger(__name__)
 #: 输出合并间隔（毫秒）：一个刷新周期只发一帧
 FLUSH_INTERVAL_MS = 16
 
+#: 无连接/重连期间待发缓冲上限（字节）：超出丢弃最旧数据，防内存无限增长
+PENDING_LIMIT_BYTES = 4 * 1024 * 1024
+
 
 class TerminalHost(QObject):
     """
@@ -57,6 +60,9 @@ class TerminalHost(QObject):
 
     #: (session_id, bytes) —— 跨线程投递输出
     _dataReady = Signal(str, bytes)
+    #: 跨线程投递状态通知 / 关闭会话请求（Qt 对象只在 GUI 线程操作）
+    _statusRequested = Signal(str, str, str)
+    _closeRequested = Signal(str)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -72,6 +78,8 @@ class TerminalHost(QObject):
         self._flush_timer.setSingleShot(True)
         self._flush_timer.timeout.connect(self._flush_pending)
         self._dataReady.connect(self._on_output)
+        self._statusRequested.connect(self._notify_status_impl)
+        self._closeRequested.connect(self._close_session_impl)
         self._start_server()
 
     # ── 对外 ──────────────────────────────────────────
@@ -110,6 +118,10 @@ class TerminalHost(QObject):
         """
         if phase not in ("closed", "failed"):
             return
+        # 可由工作线程调用：经 Signal 自动切回 GUI 线程再操作 QWebSocket
+        self._statusRequested.emit(session_id, phase, message)
+
+    def _notify_status_impl(self, session_id: str, phase: str, message: str) -> None:
         self._send_text(
             session_id,
             {"type": "exit", "message": message, "phase": phase},
@@ -117,6 +129,10 @@ class TerminalHost(QObject):
 
     def close_session(self, session_id: str) -> None:
         """关闭会话并清理通道"""
+        # 可由工作线程调用：经 Signal 切回 GUI 线程回收 QWebSocket / 会话
+        self._closeRequested.emit(session_id)
+
+    def _close_session_impl(self, session_id: str) -> None:
         session = self._sessions.pop(session_id, None)
         if session is not None:
             try:
@@ -180,12 +196,15 @@ class TerminalHost(QObject):
             lambda text, sid=session_id: self._on_text(sid, text)
         )
         sock.disconnected.connect(
-            lambda sid=session_id: self._on_disconnected(sid)
+            lambda sid=session_id, s=sock: self._on_disconnected(sid, s)
         )
         self._flush_session(session_id)
 
-    def _on_disconnected(self, session_id: str) -> None:
+    def _on_disconnected(self, session_id: str, sock: Any = None) -> None:
         """通道断开：只清 socket，不关闭会话（允许前端重连/切标签回来）"""
+        if sock is not None and self._sockets.get(session_id) is not sock:
+            # 旧 socket 的迟到断开事件不得清掉已经接管的新 socket
+            return
         self._sockets.pop(session_id, None)
         logger.info("终端通道已断开：sid=%s", session_id)
 
@@ -222,8 +241,13 @@ class TerminalHost(QObject):
 
     def _on_output(self, session_id: str, data: bytes) -> None:
         """GUI 线程：写入回放缓冲 + 待发缓冲，并安排合并刷新"""
+        if session_id not in self._sessions:
+            # 会话已关闭后到达的排队信号：不再重建 pending（防泄漏）
+            return
         pending = self._pending.setdefault(session_id, bytearray())
         pending.extend(data)
+        if len(pending) > PENDING_LIMIT_BYTES:
+            del pending[: len(pending) - PENDING_LIMIT_BYTES]
         if not self._flush_timer.isActive():
             self._flush_timer.start()
 
@@ -231,7 +255,9 @@ class TerminalHost(QObject):
         """GUI 线程：把各会话的待发缓冲合并成一条二进制帧"""
         for session_id in list(self._pending.keys()):
             self._flush_session(session_id)
-        if any(self._pending.values()):
+        # 只给「已有连接且仍有剩余」的会话继续排程；无连接时保留缓冲，待重连后补发
+        if any(pending and session_id in self._sockets
+               for session_id, pending in self._pending.items()):
             self._flush_timer.start()
 
     def _flush_session(self, session_id: str) -> None:
@@ -239,11 +265,22 @@ class TerminalHost(QObject):
         if not pending:
             return
         sock = self._sockets.get(session_id)
-        if sock is not None:
+        if sock is None:
+            # 渲染层尚未连上（或本地通道重连中）：保留待发缓冲，
+            # 等 `_on_new_connection` 建好后调用本方法补发，避免首屏输出被丢弃
+            return
+        try:
+            sock.sendBinaryMessage(QByteArray(bytes(pending)))
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("发送终端输出失败：%s", exc)
+            # socket 已坏：摘掉等渲染层重连补发，避免每 16ms 反复重试
+            if self._sockets.get(session_id) is sock:
+                self._sockets.pop(session_id, None)
             try:
-                sock.sendBinaryMessage(QByteArray(bytes(pending)))
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("发送终端输出失败：%s", exc)
+                sock.close()
+            except Exception:  # noqa: BLE001
+                pass
+            return
         pending.clear()
 
     def _send_text(self, session_id: str, payload: dict[str, Any]) -> None:

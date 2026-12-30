@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 import threading
+import time
 import uuid
 from typing import Any, Callable
 
@@ -36,8 +38,34 @@ WS_PATH = "/api/v1/remote/ws"
 #: 重连间隔（秒）
 RECONNECT_SECONDS = 5.0
 
+#: 被服务端顶号（close 4400）后的最大退避间隔（秒）
+MAX_RECONNECT_SECONDS = 60.0
+
+#: 连接稳定存活超过该秒数后才认为「顶号退避」可以复位（避免 ack 后立刻被顶号又回到 5s）
+STABLE_CONNECTION_SECONDS = 30.0
+
 #: 设备 ID 本地配置文件（storage/device_id.json，走 local_crypto）
 _DEVICE_ID_FILE = "device_id.json"
+
+
+def _is_superseded(exc: BaseException) -> bool:
+    """异常是否为服务端「同槽位被新连接替换」关闭（close code 4400）"""
+    rcvd = getattr(exc, "rcvd", None)
+    return getattr(rcvd, "code", None) == 4400
+
+
+def _next_backoff(current: float, superseded: bool, connected_for: float) -> float:
+    """计算下一次重连等待秒数（纯函数便于单测）：
+
+    - 普通断线：回到 5s；
+    - 被顶号（4400）：指数退避至 60s；但若本次连接稳定存活 ≥30s 才被顶号，
+      从 2× 起步（10s），避免「刚稳定又被顶号」立刻回到 5s 形成风暴。
+    """
+    if not superseded:
+        return RECONNECT_SECONDS
+    if connected_for >= STABLE_CONNECTION_SECONDS:
+        return min(RECONNECT_SECONDS * 2.0, MAX_RECONNECT_SECONDS)
+    return min(max(RECONNECT_SECONDS, current * 2.0), MAX_RECONNECT_SECONDS)
 
 
 def _ws_url(base_url: str) -> str:
@@ -144,6 +172,10 @@ class RemoteTerminalConnection:
         #: 本条 WS 连接握手时冻结的会话密钥（v1.12.0：ECDH 刷新/轮换后
         #: 不改变已建立的连接；重连时才使用新的 session_key）
         self._frame_key: bytes | None = None
+        #: 当前重连等待（秒）：被顶号后指数退避；普通断线复位 5s，稳定连接后顶号从 10s 起步
+        self._backoff = RECONNECT_SECONDS
+        #: 本次连接收到 ack 的 monotonic 时间（用于判断是否稳定存活）
+        self._connected_at: float = 0.0
 
     # ── 生命周期 ────────────────────────────────────
 
@@ -158,8 +190,9 @@ class RemoteTerminalConnection:
         self._thread.start()
 
     def stop(self) -> None:
-        """停止连接（关闭 WS 并退出线程）"""
+        """停止连接（关闭 WS 并等待后台线程退出）"""
         self._stop.set()
+        self._connected.clear()
         loop = self._loop
         if loop is not None:
             try:
@@ -174,11 +207,22 @@ class RemoteTerminalConnection:
                     asyncio.run_coroutine_threadsafe(ws.close(), loop)
             except Exception:  # noqa: BLE001
                 pass
-        self._connected.clear()
+        thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=3.0)
 
     def is_connected(self) -> bool:
         """是否已连接并完成 hello"""
         return self._connected.is_set() and not self._stop.is_set()
+
+    def is_alive(self) -> bool:
+        """后台线程是否仍在运行（含重连等待期；服务层据此复用同一连接对象）"""
+        if self._stop.is_set():
+            return False
+        # 已创建但尚未 start()（持生命周期锁期间）也视为存活，避免并发调用重复创建
+        if self._thread is None:
+            return True
+        return self._thread.is_alive()
 
     def send(self, payload: dict) -> bool:
         """
@@ -210,6 +254,9 @@ class RemoteTerminalConnection:
         asyncio.set_event_loop(loop)
         try:
             loop.run_until_complete(self._supervise())
+        except asyncio.CancelledError:
+            # stop() 主动取消：正常退出，不打异常堆栈
+            pass
         except Exception as exc:  # noqa: BLE001
             logger.warning("远程终端连接线程退出: %s", type(exc).__name__)
         finally:
@@ -222,7 +269,11 @@ class RemoteTerminalConnection:
         """连接维持循环：断开后按间隔重连，直到 stop"""
         import websockets
 
+        # stop() 取消的是整个 supervise 任务（连接中 / 重连等待中都能立即退出）
+        self._main_task = asyncio.current_task()
         while not self._stop.is_set():
+            superseded = False
+            connected_for = 0.0
             try:
                 from src.utils.session import session_manager
 
@@ -251,6 +302,9 @@ class RemoteTerminalConnection:
                     url, **{hdr_kw: headers},
                     max_size=8 * 1024 * 1024,
                     ping_interval=None, open_timeout=10,
+                    # 帧内容已是加密信封（高熵），permessage-deflate 只会白烧 CPU；
+                    # 不协商压缩扩展，降低每帧延迟
+                    compression=None,
                 ) as ws:
                     self._ws = ws
                     self._outbox = asyncio.Queue()
@@ -259,25 +313,57 @@ class RemoteTerminalConnection:
                     reader = asyncio.create_task(self._reader(ws))
                     writer = asyncio.create_task(self._writer(ws, self._outbox))
                     pinger = asyncio.create_task(self._pinger())
-                    self._main_task = reader
-                    await asyncio.wait(
-                        [reader, writer, pinger],
-                        return_when=asyncio.FIRST_COMPLETED,
-                    )
-                    for t in (reader, writer, pinger):
-                        if not t.done():
+                    tasks = [reader, writer, pinger]
+                    try:
+                        done, pending = await asyncio.wait(
+                            tasks, return_when=asyncio.FIRST_COMPLETED,
+                        )
+                        for t in pending:
                             t.cancel()
-                    self._connected.clear()
-                    self._notify_disconnected()
+                        # 消费已完成任务的异常，避免 "Task exception was never retrieved"
+                        for t in done:
+                            if t.cancelled():
+                                continue
+                            exc = t.exception()
+                            if exc is None:
+                                continue
+                            if _is_superseded(exc):
+                                superseded = True
+                            elif not isinstance(exc, websockets.exceptions.ConnectionClosed):
+                                logger.debug("远程终端连接任务异常: %s",
+                                             type(exc).__name__)
+                    finally:
+                        if self._connected.is_set() and self._connected_at:
+                            connected_for = time.monotonic() - self._connected_at
+                        for t in tasks:
+                            if not t.done():
+                                t.cancel()
+                        try:
+                            await asyncio.gather(*tasks, return_exceptions=True)
+                        except asyncio.CancelledError:
+                            pass
+                        self._connected.clear()
+                        self._connected_at = 0.0
+                        self._ws = None
+                        self._outbox = None
+                    if not self._stop.is_set():
+                        self._notify_disconnected()
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - 断线重连
+                if _is_superseded(exc):
+                    superseded = True
                 logger.info("远程终端连接断开/失败: %s", type(exc).__name__)
                 self._connected.clear()
+                self._connected_at = 0.0
                 self._ws = None
-                self._notify_disconnected()
+                self._outbox = None
+                if not self._stop.is_set():
+                    self._notify_disconnected()
+            # 同槽位被其它连接顶号：指数退避 + 抖动，避免两边互踢风暴
+            self._backoff = _next_backoff(self._backoff, superseded, connected_for)
             if not self._stop.is_set():
-                await asyncio.sleep(RECONNECT_SECONDS)
+                await asyncio.sleep(self._backoff + random.uniform(0.0, 1.0))
 
     def _notify_disconnected(self) -> None:
         """连接断开时回调（v1.12.0 审查：被控端须清理 shell，不留孤儿进程）"""
@@ -319,6 +405,7 @@ class RemoteTerminalConnection:
                 continue
             ftype = str(data.get("type") or "")
             if ftype == "ack":
+                self._connected_at = time.monotonic()
                 self._connected.set()
                 if self.on_connected is not None:
                     try:

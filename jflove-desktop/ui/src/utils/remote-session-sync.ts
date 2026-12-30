@@ -86,27 +86,32 @@ export function useRemoteSessionSync(): void {
         const phase = String(data.phase || '');
         const message = String(data.message || '');
         const store = useRemoteStore.getState();
-        if (!store.tabs.some((item) => item.id === sessionId)) return;
         if (phase === 'closed') {
+          // 标签可能还没建好（打开流程异步）：closeIfEnded 会先把早到 closed 记下来
           closeIfEnded(sessionId, message || '本机终端已退出');
           return;
         }
+        if (!store.tabs.some((item) => item.id === sessionId)) return;
         if (phase === 'ready') {
-          store.markSessionReady(sessionId);
+          store.markSessionReady(sessionId, message);
           store.patchTab(sessionId, { message });
         }
       }),
       onBridgeEvent('local_term.session_ready', (payload) => {
-        const sessionId = String(asRecord(payload).session_id || '');
-        useRemoteStore.getState().patchTab(sessionId, { status: 'ready', message: '已打开' });
+        const data = asRecord(payload);
+        const sessionId = String(data.session_id || '');
+        const message = typeof data.message === 'string' && data.message ? data.message : '已打开';
+        const store = useRemoteStore.getState();
+        // 仅 connecting → ready（失败标签保持失败原因）；标签未建时记录早到就绪与消息
+        store.markSessionReady(sessionId, message);
       }),
       onBridgeEvent('local_term.session_failed', (payload) => {
         const data = asRecord(payload);
         const sessionId = String(data.session_id || '');
-        useRemoteStore.getState().patchTab(sessionId, {
-          status: 'failed',
-          message: String(data.message || '本机终端启动失败'),
-        });
+        useRemoteStore.getState().markSessionFailed(
+          sessionId,
+          String(data.message || '本机终端启动失败'),
+        );
       }),
       // v1.12.0：本机活跃远控会话（被控端 B，审查 M7）
       onBridgeEvent('remote_terminal.host_sessions', (payload) => {

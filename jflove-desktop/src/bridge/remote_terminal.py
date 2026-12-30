@@ -41,20 +41,14 @@ def _h_open_device(p: dict) -> dict:
     device_id = str(p.get("device_id") or "")
     if not device_id:
         raise ValueError("缺少设备 ID")
-    svc.start_controller()
     result = svc.open_device_terminal(
         device_id,
         host=_terminal_host(),
         cols=int(p.get("cols") or 80),
         rows=int(p.get("rows") or 24),
     )
-    # 渲染层按 local_term 事件流把标签置 ready
-    try:
-        from src.bridge.bridge import publish_event
-
-        publish_event("local_term.session_ready", {"session_id": result["session_id"]})
-    except Exception:  # noqa: BLE001
-        pass
+    # 「已连接」由控制端收到被控端 status ready 帧后经 local_term.session_ready 发出：
+    # 这里不提前发布，避免 PTY 尚未就绪/标签立刻显示「已连接」。
     return result
 
 

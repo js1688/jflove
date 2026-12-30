@@ -18,6 +18,38 @@ export type SessionStatus = 'connecting' | 'ready' | 'failed' | 'closed';
 /** 会话类型：ssh 有终端+文件；sftp 只有文件；local 只有终端 */
 export type SessionKind = 'ssh' | 'sftp' | 'local' | 'remote_term';
 
+/** 终端标签创建前到达的状态事件（ready / failed / closed） */
+interface EarlyTerminalState {
+  status: 'ready' | 'failed' | 'closed';
+  message: string;
+}
+
+/**
+ * 早到的终端状态事件。
+ *
+ * 打开远程终端是「Python 发起 open → 收到 open_ok → 返回桥响应 → JS 建标签」，
+ * 而被控端 PTY 的 ready/failed 事件可能赶在桥响应之前到达；直接 patchTab 会因
+ * 标签尚不存在而丢弃，标签就会永远停在「连接中」。这里先记下，建标签时消费。
+ */
+const earlyTerminalStates = new Map<string, EarlyTerminalState>();
+const EARLY_TERMINAL_LIMIT = 64;
+
+/** 同一设备的打开请求去重（防连点/双击产生多个会话；重复调用等待同一个 Promise） */
+const openingDevices = new Map<string, Promise<void>>();
+
+function rememberEarlyTerminal(id: string, state: EarlyTerminalState): void {
+  const existing = earlyTerminalStates.get(id);
+  // 已记录 failed 后，不再让 closed / ready 覆盖失败原因
+  if (existing?.status === 'failed' && state.status !== 'failed') return;
+  earlyTerminalStates.delete(id);
+  earlyTerminalStates.set(id, state);
+  while (earlyTerminalStates.size > EARLY_TERMINAL_LIMIT) {
+    const first = earlyTerminalStates.keys().next().value;
+    if (first === undefined) break;
+    earlyTerminalStates.delete(first);
+  }
+}
+
 /**
  * 需要用户回答的会话提示（主机指纹 / 键盘交互）。
  *
@@ -91,14 +123,17 @@ interface RemoteState {
   /**
    * 会话结束后处理标签（v1.10.10）。
    *
-   * 只有**真正就绪过**的标签才自动关闭；连接失败/连接中的标签保留，
-   * 让用户能看到 `session_failed` 给出的原因。
+   * 只有**真正就绪过**的标签才自动关闭；连接失败/连接中的 SSH/本机标签保留，
+   * 让用户能看到 `session_failed` 给出的原因；远程终端（同账号设备）没有可改配置，
+   * closed 事件到达即移除（即便仍停在 connecting）。
    *
    * @returns 被关闭的标签（用于 toast）；未关闭时返回 null
    */
   handleSessionExit: (id: string, message: string) => SessionTab | null;
   /** 会话就绪兜底：终端首次输出 / 状态事件 ready 时调用（仅 connecting → ready） */
-  markSessionReady: (id: string) => void;
+  markSessionReady: (id: string, message?: string) => void;
+  /** 会话失败：标签已存在则标记 failed；尚未创建则记下，建标签时消费 */
+  markSessionFailed: (id: string, message: string) => void;
   setActiveTab: (id: string) => void;
   setTabView: (id: string, view: 'terminal' | 'files') => void;
   patchTab: (id: string, patch: Partial<SessionTab>) => void;
@@ -212,6 +247,9 @@ export const useRemoteStore = create<RemoteState>((set, get) => ({
 
   openLocalSession: async (profileId, title) => {
     const result = await localTermService.open(profileId, 80, 24);
+    const early = earlyTerminalStates.get(result.session_id);
+    earlyTerminalStates.delete(result.session_id);
+    const earlyFailed = early && early.status !== 'ready';
     const tab: SessionTab = {
       id: result.session_id,
       kind: 'local',
@@ -220,10 +258,18 @@ export const useRemoteStore = create<RemoteState>((set, get) => ({
       subtitle: '本机终端',
       port: result.port,
       token: result.token,
-      status: 'connecting',
+      status: early?.status === 'ready'
+        ? 'ready'
+        : earlyFailed
+          ? 'failed'
+          : 'connecting',
       view: 'terminal',
       jumpChain: [],
-      message: '',
+      message: early?.status === 'ready'
+        ? (early.message || '已连接')
+        : earlyFailed
+          ? (early.message || '会话已结束')
+          : '',
     };
     set((state) => ({ tabs: [...state.tabs, tab], activeTabId: tab.id }));
     // 标签页建好后再补查一次：启动失败的事件可能早于本方法返回（v1.10.7 审查 S1），
@@ -247,21 +293,48 @@ export const useRemoteStore = create<RemoteState>((set, get) => ({
   setHostSessions: (sessions) => set({ hostSessions: sessions }),
 
   openRemoteTerminal: async (device) => {
-    const result = await remoteTermService.openDevice(device.device_id, 80, 24);
-    const tab: SessionTab = {
-      id: result.session_id,
-      kind: 'remote_term',
-      connectionId: 0,
-      title: device.name || device.device_id,
-      subtitle: `同账号设备 ${device.device_id.slice(0, 8)}…`,
-      port: result.port,
-      token: result.token,
-      status: 'ready',
-      view: 'terminal',
-      jumpChain: [],
-      message: '',
-    };
-    set((state) => ({ tabs: [...state.tabs, tab], activeTabId: tab.id }));
+    const existing = openingDevices.get(device.device_id);
+    if (existing) return existing;
+    const task = (async () => {
+      const result = await remoteTermService.openDevice(device.device_id, 80, 24);
+      const early = earlyTerminalStates.get(result.session_id);
+      earlyTerminalStates.delete(result.session_id);
+      if (early?.status === 'closed') {
+        throw new Error(early.message || '会话已结束');
+      }
+      const status: SessionStatus = early?.status === 'ready'
+        ? 'ready'
+        : early?.status === 'failed'
+          ? 'failed'
+          : 'connecting';
+      const message = early?.status === 'ready'
+        ? (early.message || '已连接')
+        : early?.status === 'failed'
+          ? (early.message || '打开远程终端失败')
+          : '正在连接…';
+      const tab: SessionTab = {
+        id: result.session_id,
+        kind: 'remote_term',
+        connectionId: 0,
+        title: device.name || device.device_id,
+        subtitle: `同账号设备 ${device.device_id.slice(0, 8)}…`,
+        port: result.port,
+        token: result.token,
+        status,
+        view: 'terminal',
+        jumpChain: [],
+        message,
+      };
+      set((state) => ({ tabs: [...state.tabs, tab], activeTabId: tab.id }));
+    })();
+    openingDevices.set(device.device_id, task);
+    try {
+      await task;
+    } finally {
+      if (openingDevices.get(device.device_id) === task) {
+        openingDevices.delete(device.device_id);
+      }
+    }
   },
 
   closeTab: async (id) => {
@@ -284,8 +357,14 @@ export const useRemoteStore = create<RemoteState>((set, get) => ({
 
   handleSessionExit: (id, message) => {
     const tab = get().tabs.find((item) => item.id === id);
-    // 连接失败/未就绪的标签必须保留：用户要能看到失败原因并修正配置
-    if (!tab || tab.status !== 'ready') return null;
+    if (!tab) {
+      // 标签尚未创建就收到结束事件：记下来，建标签时消费
+      rememberEarlyTerminal(id, { status: 'closed', message });
+      return null;
+    }
+    // 连接失败/未就绪的 SSH / 本机标签必须保留：用户要能看到失败原因并修正配置；
+    // 远程终端（同账号设备）没有配置可改，结束事件到达即移除标签（即便还在 connecting）
+    if (tab.status !== 'ready' && tab.kind !== 'remote_term') return null;
     // 会话已经结束，这里只是兜底回收 Python 侧残留（失败不影响 UI）
     void remoteService.closeSession(id).catch(() => {
       // 清理失败忽略：标签已经从界面移除
@@ -295,13 +374,33 @@ export const useRemoteStore = create<RemoteState>((set, get) => ({
     return { ...tab, message };
   },
 
-  markSessionReady: (id) =>
+  markSessionReady: (id, message) =>
     set((state) => {
       const tab = state.tabs.find((item) => item.id === id);
-      if (!tab || tab.status !== 'connecting') return state;
+      if (!tab) {
+        rememberEarlyTerminal(id, { status: 'ready', message: message || '' });
+        return state;
+      }
+      if (tab.status !== 'connecting') return state;
       return {
         tabs: state.tabs.map((item) =>
-          item.id === id ? { ...item, status: 'ready' } : item,
+          item.id === id
+            ? { ...item, status: 'ready', ...(message ? { message } : {}) }
+            : item,
+        ),
+      };
+    }),
+
+  markSessionFailed: (id, message) =>
+    set((state) => {
+      const tab = state.tabs.find((item) => item.id === id);
+      if (!tab) {
+        rememberEarlyTerminal(id, { status: 'failed', message });
+        return state;
+      }
+      return {
+        tabs: state.tabs.map((item) =>
+          item.id === id ? { ...item, status: 'failed', message } : item,
         ),
       };
     }),
