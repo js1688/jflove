@@ -1,0 +1,21 @@
+{
+  "windows_vm_ready": "recoverable",
+  "windows_vm_channel": "qemu:///session",
+  "windows_vm_qga": "no",
+  "windows_vm_state": "关闭",
+  "windows_vm": "daemon-down",
+  "windows_vm_session": "关闭",
+  "windows_vm_rootless": "yes",
+  "libvirt_daemon": "inactive",
+  "libvirt_hint": "session 通道可用但 system 通道不可用（system 守护进程未起）。直接跑 scripts/verify/vm-win.sh up 即可（脚本会自动走 session 通道，无需 root）；如需 system 模式再执行 sudo systemctl enable --now virtqemud.socket。",
+  "linux_display": "wayland",
+  "linux_wayland": "wayland-1",
+  "linux_ui": "wayland",
+  "xvnc": "installed",
+  "ydotool": "installed",
+  "xinput": "installed",
+  "android": "avd-not-started",
+  "android_avd": "jflove-api36",
+  "android_hint": "模拟器未启动。执行：bash scripts/verify/android_emulator.sh start（内部会自动配 Xvnc + -gpu host）",
+  "offscreen_cdp": "yes"
+}

@@ -1,0 +1,8 @@
+tag v1.12.5 -> commit 4ca336e5d069fca5e2e5f572bb5dd00936aa424a
+CI Guards (库结构核对 / 工具可信性): 52747736810 success https://github.com/js1688/jflove/actions/runs/52747736810
+Build Desktop (PyInstaller onedir + 安装包): 52747736855 success https://github.com/js1688/jflove/actions/runs/52747736855
+Build Android APK: 52747736825 success https://github.com/js1688/jflove/actions/runs/52747736825
+Build Server Image (GHCR): 52747737027 success https://github.com/js1688/jflove/actions/runs/52747737027
+Build Web Image (GHCR): 52747737334 success https://github.com/js1688/jflove/actions/runs/52747737334
+Create Release: 52747736865 success https://github.com/js1688/jflove/actions/runs/52747736865
+Website Image (push main, 独立于产品发布): 52747733357 failure（发布前 v1.12.5 尚未转正式，官网 gen_releases 检查最新正式 Release 版本不匹配；预期时序，不属产品发布）

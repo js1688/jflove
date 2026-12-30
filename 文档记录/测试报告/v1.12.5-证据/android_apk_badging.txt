@@ -1,0 +1,1 @@
+package: name='com.jflove.jflove_app' versionCode='1012005' versionName='1.12.5' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
