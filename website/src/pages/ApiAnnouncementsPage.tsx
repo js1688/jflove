@@ -44,7 +44,7 @@ export function ApiAnnouncementsPage() {
               rows={[
                 [
                   '接口增删',
-                  `v1.11.6 未增删；v1.12.0 新增 3 个远程终端 HTTP 接口（POST /api/v1/remote/devices/report、/devices/list、/devices/offline）与 WebSocket /api/v1/remote/ws，当前 OpenAPI ${openapi.total} 个操作 / ${openapi.groupCount} 个分组；v1.12.1~v1.12.4 未增删（v1.12.4 仅登录页引导口令交互与文案调整，无接口变化）。`,
+                  `v1.11.6 未增删；v1.12.0 新增 3 个远程终端 HTTP 接口（POST /api/v1/remote/devices/report、/devices/list、/devices/offline）与 WebSocket /api/v1/remote/ws，当前 OpenAPI ${openapi.total} 个操作 / ${openapi.groupCount} 个分组；v1.12.1~v1.12.5 未增删（v1.12.4 仅登录页引导口令交互与文案调整，v1.12.5 仅桌面端远程终端稳定性修复，均无接口变化）。`,
                 ],
                 [
                   '加密协议',

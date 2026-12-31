@@ -1,39 +1,39 @@
 {
-  "version": "1.12.4",
-  "tag": "v1.12.4",
-  "published_at": "2026-12-23T08:22:59Z",
-  "release_url": "https://github.com/js1688/jflove/releases/tag/v1.12.4",
+  "version": "1.12.5",
+  "tag": "v1.12.5",
+  "published_at": "2026-12-30T13:17:48Z",
+  "release_url": "https://github.com/js1688/jflove/releases/tag/v1.12.5",
   "assets": [
     {
       "kind": "android-apk",
       "name": "app-release.apk",
       "size": 70846030,
       "size_human": "67.6 MB",
-      "url": "https://github.com/js1688/jflove/releases/download/v1.12.4/app-release.apk",
+      "url": "https://github.com/js1688/jflove/releases/download/v1.12.5/app-release.apk",
       "state": "uploaded"
     },
     {
       "kind": "linux-rpm",
-      "name": "jflove-desktop-1.12.4-1.fc43.x86_64.rpm",
-      "size": 282058223,
+      "name": "jflove-desktop-1.12.5-1.fc43.x86_64.rpm",
+      "size": 282042827,
       "size_human": "269.0 MB",
-      "url": "https://github.com/js1688/jflove/releases/download/v1.12.4/jflove-desktop-1.12.4-1.fc43.x86_64.rpm",
+      "url": "https://github.com/js1688/jflove/releases/download/v1.12.5/jflove-desktop-1.12.5-1.fc43.x86_64.rpm",
       "state": "uploaded"
     },
     {
       "kind": "windows-portable",
-      "name": "JFLove-1.12.4-win64-portable.zip",
-      "size": 282336037,
+      "name": "JFLove-1.12.5-win64-portable.zip",
+      "size": 282347002,
       "size_human": "269.3 MB",
-      "url": "https://github.com/js1688/jflove/releases/download/v1.12.4/JFLove-1.12.4-win64-portable.zip",
+      "url": "https://github.com/js1688/jflove/releases/download/v1.12.5/JFLove-1.12.5-win64-portable.zip",
       "state": "uploaded"
     },
     {
       "kind": "windows-setup",
-      "name": "JFLove-1.12.4-win64-setup.exe",
-      "size": 187310612,
+      "name": "JFLove-1.12.5-win64-setup.exe",
+      "size": 187319254,
       "size_human": "178.6 MB",
-      "url": "https://github.com/js1688/jflove/releases/download/v1.12.4/JFLove-1.12.4-win64-setup.exe",
+      "url": "https://github.com/js1688/jflove/releases/download/v1.12.5/JFLove-1.12.5-win64-setup.exe",
       "state": "uploaded"
     }
   ],
